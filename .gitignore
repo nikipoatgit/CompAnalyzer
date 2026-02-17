@@ -1,0 +1,15 @@
+# Build output
+build/
+
+# IDE / editor
+.vscode/
+.settings/
+*.user
+*.launch
+
+# STM32CubeMX scratch
+mx.scratch
+
+# Caches / logs
+.cache/
+*.log

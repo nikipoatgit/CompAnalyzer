@@ -1,0 +1,12 @@
+../compAnal/src/bat.c:10:6:setBatOK	3
+../compAnal/src/bat.c:22:6:setBatHomePage	1
+../compAnal/src/bat.c:32:6:setBatBack	1
+../compAnal/src/bat.c:35:6:batNavigateItem	2
+../compAnal/src/bat.c:44:6:convertDecimalToString	1
+../compAnal/src/bat.c:56:6:getVBatAdcValue	2
+../compAnal/src/bat.c:67:6:setBatDischargeVoltageHomePage	2
+../compAnal/src/bat.c:88:6:setBatDischargeOK	3
+../compAnal/src/bat.c:99:6:editBatDischargeCutoffVoltage	3
+../compAnal/src/bat.c:106:6:editBatDischargeMode	2
+../compAnal/src/bat.c:114:6:setBatDischargeBack	2
+../compAnal/src/bat.c:124:6:setBatDischargeCurrentHomePage	2

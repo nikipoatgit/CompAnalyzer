@@ -1,0 +1,13 @@
+../compAnal/src/ui.c:21:6:initUi	1
+../compAnal/src/ui.c:26:6:UiTick	4
+../compAnal/src/ui.c:49:6:drawItem	4
+../compAnal/src/ui.c:62:6:somethingWentWrong	1
+../compAnal/src/ui.c:70:6:cycleItem	1
+../compAnal/src/ui.c:76:6:actionPlusMinusBtn	6
+../compAnal/src/ui.c:107:6:actionOK	5
+../compAnal/src/ui.c:140:6:actionBack	5
+../compAnal/src/ui.c:173:6:HAL_GPIO_EXTI_Callback	9
+../compAnal/src/ui.c:199:6:checkBtnState	5
+../compAnal/src/ui.c:221:6:refreshUi	6
+../compAnal/src/ui.c:260:6:enableEditing	1
+../compAnal/src/ui.c:263:6:disableEditing	1
