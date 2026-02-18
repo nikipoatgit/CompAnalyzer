@@ -13,7 +13,7 @@ void setBatOK(void) {
 		DisplayParams.ScreenID = SCR_BAT_CHARGE; // charging home page
 		break;
 	case SCR_BAT_OPTIONS_DISCHARGE:
-		DisplayParams.ScreenID = SCR_BAT_DISCHARGE_VOLTAGE_SET; // discharging home page
+		DisplayParams.ScreenID = SCR_BAT_DISCHARGE_PAGE_0_SET; // discharging home page
 		break;
 	}
 	DisplayParams.cursor = 0;
@@ -34,9 +34,9 @@ void setBatBack(void) {
 
 void batNavigateItem(int8_t direction) {
 	if (DisplayParams.cursor > SCR_BAT_DISCHARGE_SET_OPTIONS_PAGECHANGE) {
-		DisplayParams.ScreenID = SCR_BAT_DISCHARGE_CURRENT_SET;
+		DisplayParams.ScreenID = SCR_BAT_DISCHARGE_PAGE_1_SET;
 	} else {
-		DisplayParams.ScreenID = SCR_BAT_DISCHARGE_VOLTAGE_SET;
+		DisplayParams.ScreenID = SCR_BAT_DISCHARGE_PAGE_0_SET;
 	}
 	cycleItem(direction, SCR_BAT_DISCHARGE_SET_OPTIONS);
 }
@@ -64,7 +64,7 @@ void getVBatAdcValue(char *Voltage) {
 	convertDecimalToString(vBat, Voltage);
 }
 
-void setBatDischargeVoltageHomePage(void) {
+void setBatDischargePage0(void) {
 	setCursor(0, 0);
 	writeString("VBAT:");
 	char string[6];
@@ -75,39 +75,36 @@ void setBatDischargeVoltageHomePage(void) {
 	setCursor(2, 0);
 	writeString("CV:");
 	convertDecimalToString(DataValues.vCutoffBat, string);
-	drawItem(string, SCR_BAT_DISCHARGE_VOLTAGE_SET_OPTIONS_CUTOFF);
+	drawItem(string, SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF);
 	writeString("  ");
 	writeString("M:");
-	if (DataValues.modeBat == SCR_BAT_DISCHARGE_VOLTAGE_SET_MODE_OPTIONS_CC) {
-		drawItem("CC", SCR_BAT_DISCHARGE_VOLTAGE_SET_OPTIONS_MODE);
+	if (DataValues.modeBat == SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CC) {
+		drawItem("CC", SCR_BAT_DISCHARGE_SET_OPTIONS_MODE);
 	} else {
-		drawItem("CP", SCR_BAT_DISCHARGE_VOLTAGE_SET_OPTIONS_MODE);
+		drawItem("CP", SCR_BAT_DISCHARGE_SET_OPTIONS_MODE);
 	}
 }
 
 void setBatDischargeOK(void) {
 	switch (DisplayParams.cursor) {
-	case SCR_BAT_DISCHARGE_VOLTAGE_SET_OPTIONS_CUTOFF:
+	case SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF:
 		enableEditing();
 		break;
-	case SCR_BAT_DISCHARGE_VOLTAGE_SET_OPTIONS_MODE:
+	case SCR_BAT_DISCHARGE_SET_OPTIONS_MODE:
 		enableEditing();
 		break;
 	}
 }
 
-void editBatDischargeCutoffVoltage(int8_t direction) {
-	if (direction < 0 && DataValues.vCutoffBat == 0) {
-		return;
-	}
-	DataValues.vCutoffBat += direction;
+inline void editBatDischargeParams(int8_t direction, uint16_t *value) {
+	*value += direction;
 }
 
-void editBatDischargeMode() {
-	if (DataValues.modeBat == SCR_BAT_DISCHARGE_VOLTAGE_SET_MODE_OPTIONS_CC) {
-		DataValues.modeBat = SCR_BAT_DISCHARGE_VOLTAGE_SET_MODE_OPTIONS_CC;
+static inline void editBatDischargeMode() {
+	if (DataValues.modeBat == SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CC) {
+		DataValues.modeBat = SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CP;
 	} else {
-		DataValues.modeBat = SCR_BAT_DISCHARGE_VOLTAGE_SET_MODE_OPTIONS_CC;
+		DataValues.modeBat = SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CC;
 	}
 }
 
@@ -121,7 +118,7 @@ void setBatDischargeBack(void) {
 }
 
 // discharge Current Page related  functions
-void setBatDischargeCurrentHomePage(void) {
+void setBatDischargePage1(void) {
 	setCursor(0, 0);
 	writeString("CURR:");
 	char string[6];
@@ -132,13 +129,39 @@ void setBatDischargeCurrentHomePage(void) {
 	setCursor(2, 0);
 	writeString("CI:");
 	convertDecimalToString(DataValues.vCutoffBat, string);
-	drawItem(string, SCR_BAT_DISCHARGE_VOLTAGE_SET_OPTIONS_CUTOFF);
+	drawItem(string, SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF);
 	writeString("  ");
 	writeString("I:");
-	if (DataValues.modeBat == SCR_BAT_DISCHARGE_VOLTAGE_SET_MODE_OPTIONS_CC) {
-		drawItem("CC", SCR_BAT_DISCHARGE_VOLTAGE_SET_OPTIONS_MODE);
+	if (DataValues.modeBat == SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CC) {
+		drawItem("CC", SCR_BAT_DISCHARGE_SET_OPTIONS_MODE);
 	} else {
-		drawItem("CP", SCR_BAT_DISCHARGE_VOLTAGE_SET_OPTIONS_MODE);
+		drawItem("CP", SCR_BAT_DISCHARGE_SET_OPTIONS_MODE);
+	}
+}
+
+//determine which params will be edited
+void batEditParamPlusMinus(int8_t direction) {
+	switch (DisplayParams.cursor) {
+	case SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF:
+		editBatDischargeParams(direction, &DataValues.vCutoffBat);
+		break;
+	case SCR_BAT_DISCHARGE_SET_OPTIONS_MODE:
+		editBatDischargeMode();
+		break;
+	case SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF:
+		editBatDischargeParams(direction, &DataValues.vCutoffBat);
+		break;
+	case SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF:
+		editBatDischargeParams(direction, &DataValues.vCutoffBat);
+		break;
+	case SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF:
+		editBatDischargeParams(direction, &DataValues.vCutoffBat);
+		break;
+
+	default:
+		somethingWentWrong();
+		// safety fallback (invalid ScreenID)
+		break;
 	}
 }
 

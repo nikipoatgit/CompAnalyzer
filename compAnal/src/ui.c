@@ -85,10 +85,9 @@ void actionPlusMinusBtn(int8_t direction) {
 		// draw battery menu
 		break;
 
-	case SCR_BAT_DISCHARGE_VOLTAGE_SET:
+	case SCR_BAT_DISCHARGE_PAGE_0_SET:
 		if (DisplayParams.editing) {
-			if (DisplayParams.cursor == )
-			editBatDischargeCutoffVoltage(direction);
+			batEditParamPlusMinus(direction);
 		} else {
 			batNavigateItem(direction);
 		}
@@ -117,12 +116,12 @@ void actionOK() {
 		// draw battery menu
 		break;
 
-	case SCR_BAT_DISCHARGE_VOLTAGE_SET:
+	case SCR_BAT_DISCHARGE_PAGE_0_SET:
 		setBatDischargeOK();
 		// draw voltage set screen
 		break;
 
-	case SCR_BAT_DISCHARGE_CURRENT_SET:
+	case SCR_BAT_DISCHARGE_PAGE_1_SET:
 
 		// draw current set screen
 		break;
@@ -150,12 +149,12 @@ void actionBack() {
 		// draw battery menu
 		break;
 
-	case SCR_BAT_DISCHARGE_VOLTAGE_SET:
+	case SCR_BAT_DISCHARGE_PAGE_0_SET:
 		setBatDischargeBack();
 		// draw voltage set screen
 		break;
 
-	case SCR_BAT_DISCHARGE_CURRENT_SET:
+	case SCR_BAT_DISCHARGE_PAGE_1_SET:
 
 		// draw current set screen
 		break;
@@ -230,13 +229,13 @@ void refreshUi(void) {
 		// draw battery menu
 		break;
 
-	case SCR_BAT_DISCHARGE_VOLTAGE_SET:
-		setBatDischargeVoltageHomePage();
+	case SCR_BAT_DISCHARGE_PAGE_0_SET:
+		setBatDischargePage0();
 		// draw voltage set screen
 		break;
 
-	case SCR_BAT_DISCHARGE_CURRENT_SET:
-		setBatDischargeCurrentHomePage();
+	case SCR_BAT_DISCHARGE_PAGE_1_SET:
+		setBatDischargePage1();
 		// draw current set screen
 		break;
 

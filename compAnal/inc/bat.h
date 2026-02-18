@@ -21,16 +21,14 @@ extern dataValues DataValues;
 void setBatOK(void);
 void setBatHomePage(void);
 void setBatBack(void);
+void batEditParamPlusMinus(int8_t direction);
 
 void setBatDischargeOK(void);
-void setBatDischargeVoltageHomePage(void);
-void editBatDischargeCutoffVoltage(int8_t direction);
-void editBatDischargeMode(void);
 void setBatDischargeBack(void);
 
 void batNavigateItem(int8_t direction);
 
-void setBatDischargeCurrentHomePage(void);
+void setBatDischargePage1(void);
 
 
 #endif /* INC_BAT_H_ */
