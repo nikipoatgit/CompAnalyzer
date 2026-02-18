@@ -72,6 +72,7 @@ int main(void) {
 	/* USER CODE BEGIN 1 */
 
 	// test code windows push
+	// got u this is mac here
 
 	/* USER CODE END 1 */
 
