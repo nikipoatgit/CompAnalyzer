@@ -9,6 +9,7 @@
 #define INC_BAT_H_
 
 #include "ui.h"
+#include "home.h"
 #include "main.h"
 #include "liquidcrystal_i2c.h"
 
@@ -21,14 +22,15 @@ extern dataValues DataValues;
 void setBatOK(void);
 void setBatHomePage(void);
 void setBatBack(void);
-void batEditParamPlusMinus(int8_t direction);
 
-void setBatDischargeOK(void);
-void setBatDischargeBack(void);
 
-void batNavigateItem(int8_t direction);
-
+void setBatDischargePage0(void);
 void setBatDischargePage1(void);
+void setBatDischargeBack(void);
+void setBatDischargeOK(void);
+
+void batEditParamPlusMinus(int8_t direction);
+void batNavigateItem(int8_t direction);
 
 
 #endif /* INC_BAT_H_ */

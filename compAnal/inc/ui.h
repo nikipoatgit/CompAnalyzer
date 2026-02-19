@@ -58,7 +58,7 @@ typedef enum {
 	SCR_BAT_CHARGE,
 	SCR_BAT_DISCHARGE_PAGE_0_SET,
 	SCR_BAT_DISCHARGE_PAGE_1_SET
-};
+}page_t;
 
 //home page
 typedef enum {
@@ -67,14 +67,14 @@ typedef enum {
 	SCR_HOME_OPTIONS_CAP = 1,
 	SCR_HOME_OPTIONS_IND = 2,
 	SCR_HOME_OPTIONS_FREQ = 3
-};
+}HomeOption_t;
 
 //bat page
 typedef enum {
 	SCR_BAT_OPTIONS = 2,
 	SCR_BAT_OPTIONS_CHARGE = 0,
 	SCR_BAT_OPTIONS_DISCHARGE = 1
-};
+}BatOption_t;
 
 //bat discharge voltage page
 typedef enum {
@@ -85,13 +85,13 @@ typedef enum {
 	SCR_BAT_DISCHARGE_SET_OPTIONS_I = 2,
 	SCR_BAT_DISCHARGE_SET_OPTIONS_K = 3,
 	SCR_BAT_DISCHARGE_SET_OPTIONS_C = 4
-};
+}BatDischargeSetOption_t;
 
 typedef enum {
 	SCR_BAT_DISCHARGE_SET_MODE_OPTIONS = 2,
 	SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CC = 0,
 	SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CP = 1
-};
+}BatDischargeMode_t;
 
 
 extern dParams DisplayParams;

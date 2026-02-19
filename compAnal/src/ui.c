@@ -15,8 +15,7 @@
 
 dParams DisplayParams = { 0 };
 dataValues DataValues = { 0 };
-volatile uint32_t lastPressTick[4] = { 0 };
-volatile uint8_t btnEvent[4] = { 0 };
+BtnState_t btn[BTN_COUNT];
 
 void initUi(void) {
 	HAL_Delay(1000);
@@ -155,7 +154,7 @@ void actionBack() {
 		break;
 
 	case SCR_BAT_DISCHARGE_PAGE_1_SET:
-
+		setBatDischargeBack();
 		// draw current set screen
 		break;
 
@@ -171,52 +170,90 @@ void actionBack() {
 }
 
 void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
+	static uint32_t last_btn_IT = 0;
 	uint32_t now = HAL_GetTick();
 
+	if (now - last_btn_IT < DEBOUNCE_MS)
+		return;
+
+	last_btn_IT = now;
+
+	uint8_t id;
+	uint8_t state;
+
 	if (GPIO_Pin == PLUS_Pin) {
-		if (now - lastPressTick[BTN_PLUS] > DEBOUNCE_MS) {
-			lastPressTick[BTN_PLUS] = now;
-			btnEvent[BTN_PLUS] = 1;
-		}
+		id = BTN_PLUS;
+		state = BTN_PLUS_READ();     // 1 = pressed
 	} else if (GPIO_Pin == MINUS_Pin) {
-		if (now - lastPressTick[BTN_MINUS] > DEBOUNCE_MS) {
-			lastPressTick[BTN_MINUS] = now;
-			btnEvent[BTN_MINUS] = 1;
-		}
+		id = BTN_MINUS;
+		state = BTN_MINUS_READ();
 	} else if (GPIO_Pin == OK_Pin) {
-		if (now - lastPressTick[BTN_OK] > DEBOUNCE_MS) {
-			lastPressTick[BTN_OK] = now;
-			btnEvent[BTN_OK] = 1;
-		}
+		id = BTN_OK;
+		state = BTN_OK_READ();
 	} else if (GPIO_Pin == BACK_Pin) {
-		if (now - lastPressTick[BTN_BACK] > DEBOUNCE_MS) {
-			lastPressTick[BTN_BACK] = now;
-			btnEvent[BTN_BACK] = 1;
-		}
+		id = BTN_BACK;
+		state = BTN_BACK_READ();
+	} else {
+		return;
+	}
+
+	/* PRESS (falling edge) */
+	if (state && !btn[id].pressed) {
+		btn[id].pressed = 1;
+		btn[id].pressTick = now;
+	}
+
+	/* RELEASE (rising edge) */
+	else if (!state && btn[id].pressed) {
+	    if (id == BTN_OK) {
+	        uint32_t held = now - btn[id].pressTick;
+	        btn[id].okIsLong = (held >= OK_LONG_MS);
+	        btn[id].okEvent  = 1;
+	    }
+	    btn[id].pressed = 0;
 	}
 }
+//one button can be active
+void checkBtnState(void)
+{
+    uint32_t now = HAL_GetTick();
+    static uint32_t lastRepeatPlus  = 0;
+    static uint32_t lastRepeatMinus = 0;
 
-void checkBtnState(void) {
-	if (btnEvent[BTN_PLUS]) {
-		btnEvent[BTN_PLUS] = 0;
-		actionPlusMinusBtn(1);
-	}
+    /* PLUS */
+    if (btn[BTN_PLUS].pressed) {
+        uint32_t held = now - btn[BTN_PLUS].pressTick;
+        if (now - lastRepeatPlus >= REPEAT_MS) {
+            lastRepeatPlus = now;
+            actionPlusMinusBtn(held < LONG_PRESS_MS ? 1 : 10);
+        }
+    }
 
-	if (btnEvent[BTN_MINUS]) {
-		btnEvent[BTN_MINUS] = 0;
-		actionPlusMinusBtn(-1);
-	}
+    /* MINUS */
+    else if (btn[BTN_MINUS].pressed) {
+        uint32_t held = now - btn[BTN_MINUS].pressTick;
+        if (now - lastRepeatMinus >= REPEAT_MS) {
+            lastRepeatMinus = now;
+            actionPlusMinusBtn(held < LONG_PRESS_MS ? -1 : -10);
+        }
+    }
 
-	if (btnEvent[BTN_OK]) {
-		btnEvent[BTN_OK] = 0;
-		actionOK();
-	}
+    /* OK (release-latched) */
+    else if (btn[BTN_OK].okEvent) {
+        btn[BTN_OK].okEvent = 0;
+        if (btn[BTN_OK].okIsLong)
+            actionLongOk();
+        else
+            actionOK();
+    }
 
-	if (btnEvent[BTN_BACK]) {
-		btnEvent[BTN_BACK] = 0;
-		actionBack();
-	}
+    /* BACK */
+    else if (btn[BTN_BACK].pressed) {
+        btn[BTN_BACK].pressed = 0;
+        actionBack();
+    }
 }
+
 
 void refreshUi(void) {
 	switch (DisplayParams.ScreenID) {
