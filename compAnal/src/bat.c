@@ -41,41 +41,8 @@ void batNavigateItem(int8_t direction) {
 		DisplayParams.ScreenID = SCR_BAT_DISCHARGE_PAGE_0_SET;
 	}
 }
-// converts 6767 to 67.67 string
-static void convertDecimalToString(uint16_t value, char *string) {
-	string[5] = '\0';
-	string[4] = (value % 10) + '0';
-	value = value / 10;
-	string[3] = (value % 10) + '0';
-	value = value / 10;
-	string[2] = '.';
-	string[1] = (value % 10) + '0';
-	value = value / 10;
-	string[0] = (value % 10) + '0';
-}
-// converts 4566 to .4566 string
-static void convertFloatToString(uint16_t value, char *string) {
-	string[5] = '\0';
-	string[4] = (value % 10) + '0';
-	value = value / 10;
-	string[3] = (value % 10) + '0';
-	value = value / 10;
-	string[2] = (value % 10) + '0';
-	value = value / 10;
-	string[1] = (value % 10) + '0';
-	string[0] = '.';
-}
 
-static void getVBatAdcValue(char *Voltage) {
-	uint32_t adcValue = 0x00;
-	if (HAL_ADC_Start(&hadc1) == HAL_OK) {
-		HAL_ADC_PollForConversion(&hadc1, HAL_MAX_DELAY);
-		adcValue = HAL_ADC_GetValue(&hadc1);
-		HAL_ADC_Stop(&hadc1);
-	}
-	uint16_t vBat = (adcValue * ADCSCALERMULT) / ADCSCALERDIV;
-	convertDecimalToString(vBat, Voltage);
-}
+
 
 void setBatDischargePage0(void) {
 	setCursor(0, 0);
@@ -108,6 +75,8 @@ void setBatDischargeOK(void) {
 		break;
 	}
 }
+
+
 
 static inline void editBatDischargeParams(int8_t direction, uint16_t *value) {
 	*value += direction;
@@ -168,4 +137,22 @@ void batEditParamPlusMinus(int8_t direction) {
 		break;
 	}
 }
+
+void setBatDischargeLongOk(void){
+	startBatteryDischargeTesting();
+}
+
+// TODO string /0 is also counted should be ignored for all use cases
+// this is polling Battery discharge function
+void startBatteryDischargeTesting(void){
+	setCursor(0, 0);
+	writeString("mah:");  // 4
+	char string[6];
+	convertDecimalToString(DataValues.kBat, string);
+
+	setCursor(2, 0);
+	drawItem("Discharging", SCR_BAT_OPTIONS_DISCHARGE);
+	writeString("    ");
+}
+
 

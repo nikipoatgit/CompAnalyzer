@@ -12,6 +12,7 @@
 #include "home.h"
 #include "main.h"
 #include "liquidcrystal_i2c.h"
+#include "utility.h"
 
 extern ADC_HandleTypeDef hadc1;
 extern dataValues DataValues;

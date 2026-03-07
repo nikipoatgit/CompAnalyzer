@@ -136,6 +136,69 @@ void actionOK() {
 	}
 }
 
+
+void actionLongOk() {
+	switch (DisplayParams.ScreenID) {
+	case SCR_HOME:
+		// draw home screen
+		break;
+
+	case SCR_BAT:
+		// draw battery menu
+		break;
+
+	case SCR_BAT_DISCHARGE_PAGE_0_SET:
+		setBatDischargeLongOk();
+		// draw voltage set screen
+		break;
+
+	case SCR_BAT_DISCHARGE_PAGE_1_SET:
+		setBatDischargeLongOk();
+		// draw current set screen
+		break;
+
+	case SCR_FREQ:
+		// draw frequency screen
+		break;
+
+	default:
+		somethingWentWrong();
+		// safety fallback (invalid ScreenID)
+		break;
+	}
+}
+
+void actionLongBack() {
+	switch (DisplayParams.ScreenID) {
+	case SCR_HOME:
+		// draw home screen
+		break;
+
+	case SCR_BAT:
+		// draw battery menu
+		break;
+
+	case SCR_BAT_DISCHARGE_PAGE_0_SET:
+		setBatDischargeLongBack();
+		// draw voltage set screen
+		break;
+
+	case SCR_BAT_DISCHARGE_PAGE_1_SET:
+		setBatDischargeLongBack();
+		// draw current set screen
+		break;
+
+	case SCR_FREQ:
+		// draw frequency screen
+		break;
+
+	default:
+		somethingWentWrong();
+		// safety fallback (invalid ScreenID)
+		break;
+	}
+}
+
 void actionBack() {
 	switch (DisplayParams.ScreenID) {
 	case SCR_HOME:
@@ -205,7 +268,8 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 
 	/* RELEASE (rising edge) */
 	else if (!state && btn[id].pressed) {
-	    if (id == BTN_OK) {
+		// TODO : can be optimize with less than
+	    if (id == BTN_OK || id == BTN_BACK) {
 	        uint32_t held = now - btn[id].pressTick;
 	        btn[id].okIsLong = (held >= OK_LONG_MS);
 	        btn[id].okEvent  = 1;
@@ -213,6 +277,9 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 	    btn[id].pressed = 0;
 	}
 }
+
+
+
 //one button can be active
 void checkBtnState(void)
 {
@@ -248,9 +315,13 @@ void checkBtnState(void)
     }
 
     /* BACK */
-    else if (btn[BTN_BACK].pressed) {
-        btn[BTN_BACK].pressed = 0;
-        actionBack();
+    else if (btn[BTN_BACK].okEvent) {
+        btn[BTN_BACK].okEvent = 0;
+        if (btn[BTN_OK].okIsLong)
+            actionLongBack();
+        else
+        	actionBack();
+
     }
 }
 
