@@ -6,6 +6,8 @@
  */
 #include "bat.h"
 
+TestingParams testingParams = {0};
+
 // bat home page related functions
 void setBatOK(void) {
 	switch (DisplayParams.cursor) {
@@ -48,7 +50,7 @@ void setBatDischargePage0(void) {
 	setCursor(0, 0);
 	writeString("VBAT:");
 	char string[6];
-	getVBatAdcValue(string);
+	getStringVBatAdcValue(string);
 	writeString(string);
 	writeString("      ");
 
@@ -138,21 +140,170 @@ void batEditParamPlusMinus(int8_t direction) {
 	}
 }
 
+void setBatDischargeLongBack(void){
+	DisplayParams.cursor = SCR_BAT_DISCHARGE_PAGE_0_SET;
+}
+
 void setBatDischargeLongOk(void){
 	startBatteryDischargeTesting();
 }
 
 // TODO string /0 is also counted should be ignored for all use cases
-// this is polling Battery discharge function
-void startBatteryDischargeTesting(void){
+// this is polling/Blocking Function  Battery discharge function
+void startBatteryDischargeTesting(void)
+{
+    testingParams.mah = 0;
+    testingParams.iSet = DataValues.iBat;
+    testingParams.vCutoffSet = DataValues.vCutoffBat;
+    testingParams.power = 0;
+    testingParams.time = 0;
+    testingParams.testingEnable = SET;
+
+    uint32_t start_tick = Hal_GetTick();
+    uint32_t last_tick = start_tick;
+    uint32_t page_tick = start_tick;
+
+    uint8_t page = 0;
+
+    HAL_TIM_PWM_Start(PointerToTimerStruct, tim_channel);
+    __HAL_TIM_SET_COMPARE(PointerToTimerStruct, tim_channel, 0);
+
+    if (DataValues.modeBat == SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CC)
+    {
+        __HAL_TIM_SET_COMPARE(PointerToTimerStruct,
+                              tim_channel,
+                              convertTo12bit(testingParams.iSet));
+    }
+
+    while (testingParams.testingEnable)
+    {
+        uint32_t now = Hal_GetTick();
+        uint32_t dt = now - last_tick;
+        last_tick = now;
+
+        uint16_t vBat = checkBatCutoffAndGetBatV();
+
+        if (DataValues.modeBat != SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CC)
+        {
+            updatePwmValue();
+        }
+
+        /* ---- mAh  ---- */
+        testingParams.mah += ((uint32_t)testingParams.iSet * dt) / 3600000;
+
+        /* ---- time calculation ---- */
+        uint32_t elapsed = now - start_tick;
+        uint32_t seconds = elapsed / 1000;
+
+        uint32_t hh = seconds / 3600;
+        uint32_t mm = (seconds % 3600) / 60;
+
+        testingParams.time = hh * 100 + mm;
+
+        /* ---- page toggle every 2s ---- */
+        if (now - page_tick >= 2000)
+        {
+            page ^= 1;
+            page_tick = now;
+        }
+
+        if (page == 0)
+            UpdateDisplayDischargingTestPage0();
+        else
+            UpdateDisplayDischargingTestPage1();
+
+    }
+
+    __HAL_TIM_SET_COMPARE(PointerToTimerStruct, tim_channel, 0);
+    HAL_TIM_PWM_Stop(PointerToTimerStruct, tim_channel);
+
+    while (1)
+    {
+        if (btn[BTN_BACK].okEvent)
+        {
+            btn[BTN_BACK].okEvent = 0;
+
+            if (btn[BTN_OK].okIsLong)
+            {
+                setBatDischargeLongBack();
+                return;
+            }
+        }
+
+        UpdateDisplayDischargingTestPage0();
+    }
+}
+
+
+
+
+void updatePwmValue(void){
+	
+	uint16_t vBat = checkBatCutoffAndGetBatV();
+
+    if (vBat == 0)
+        return;
+
+    testingParams.iSet = (testingParams.power * 1000) / vBat;
+	__HAL_TIM_SET_COMPARE(PointerToTimerStruct,tim_channel,convertTo12bit(testingParams.iSet));
+}
+
+uint16_t checkBatCutoffAndGetBatV(void){
+	uint16_t temp =  getVbatAdcValue();
+	if (temp < testingParams.vCutoffSet){
+		testingParams.testingEnable = RESET;
+	}
+	return temp;
+}
+
+uint16_t convertTo12bit(uint16_t iBat)
+{
+    uint32_t temp = (uint32_t)DataValues.kBat * DataValues.iBat + DataValues.cBat;
+
+    if (temp > 4095)
+        temp = 4095;
+
+    return (uint16_t)temp;
+}
+
+
+void UpdateDisplayDischargingTestPage0(void){
+		setCursor(0, 0);
+		writeString("mah:");  // 4
+		char string[6];
+		convertIntegerToString(testingParams.mah, string);
+		writeString(string); //5
+		writeString("  "); // 2
+
+		convertDecimalToString(testingParams.time,string);
+		writeString(string); //5
+
+
+		setCursor(2, 0);
+		writeString("v:"); // 2
+		getStringVBatAdcValue(string);
+		writeString(string); //5
+		writeString(" "); // 1
+		writeString("cv:"); // 3
+		convertDecimalToString(testingParams.vCutoffSet,string); // 5
+
+
+}
+void UpdateDisplayDischargingTestPage1(void){
+
 	setCursor(0, 0);
-	writeString("mah:");  // 4
+	writeString("I:");  // 4
 	char string[6];
-	convertDecimalToString(DataValues.kBat, string);
+	convertIntegerToString(testingParams.iSet, string);
+	writeString(string); //5
+	writeString("       "); // 7
+
 
 	setCursor(2, 0);
-	drawItem("Discharging", SCR_BAT_OPTIONS_DISCHARGE);
-	writeString("    ");
+	writeString("w:"); // 2
+	convertIntegerToString(testingParams.power, string);
+	writeString(string); //5
+	writeString("       "); // 7
 }
 
 

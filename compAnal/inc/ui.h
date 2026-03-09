@@ -7,6 +7,7 @@
 #ifndef UI_H
 #define UI_H
 #include "main.h"
+#include "btn.h"
 #include "liquidcrystal_i2c.h"
 
 void initUi(void);
@@ -20,6 +21,7 @@ void cycleItem(int8_t direction, uint8_t totalItem);
 
 #define UIREFRESHDELAY 100
 #define UIBLINKDELAY 600
+
 typedef struct {
 	uint8_t ScreenID;     // enum Screen
 	uint8_t cursor;     // menu selection
@@ -97,6 +99,7 @@ typedef enum {
 extern dParams DisplayParams;
 extern dataValues DataValues;
 extern volatile uint32_t lastPressTick[4];
-extern volatile uint8_t btnEvent[4];
+extern BtnState_t btn[];
+
 
 #endif

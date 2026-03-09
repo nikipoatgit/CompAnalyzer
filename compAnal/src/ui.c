@@ -45,6 +45,7 @@ void UiTick(void) {
 	checkBtnState();
 }
 
+// this is for blinky arrow or cursor position
 void drawItem(const char *label, uint8_t item) {
 	writeString(label);
 
@@ -246,7 +247,7 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 
 	if (GPIO_Pin == PLUS_Pin) {
 		id = BTN_PLUS;
-		state = BTN_PLUS_READ();     // 1 = pressed
+		state = BTN_PLUS_READ();     // 1 = pressed or currently reset
 	} else if (GPIO_Pin == MINUS_Pin) {
 		id = BTN_MINUS;
 		state = BTN_MINUS_READ();

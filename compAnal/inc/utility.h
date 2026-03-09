@@ -10,6 +10,11 @@
 
 #include "main.h"
 
+#define ADCSCALERMULT 330
+#define ADCSCALERDIV  4095
+
+extern ADC_HandleTypeDef hadc1;
+
 // converts 6767 to 67.67 string
 static void convertDecimalToString(uint16_t value, char *string);
 // converts 67674 to 67674 string
@@ -17,5 +22,8 @@ static void convertIntegerToString(uint16_t value, char *string);
 // converts 4566 to .4566 string
 static void convertFloatToString(uint16_t value, char *string);
 
-static void getVBatAdcValue(char *Voltage);
+static void getStringVBatAdcValue(char *Voltage);
+
+static uint16_t getVbatAdcValue();
+
 #endif /* SRC_UTILITY_H_ */
