@@ -50,5 +50,6 @@ uint16_t checkBatCutoffAndGetBatV(void);
 uint16_t convertTo12bit(uint16_t iBat);
 void UpdateDisplayDischargingTestPage0(void);
 void UpdateDisplayDischargingTestPage1(void);
-
+void updatePwmValue(void);
+void setBatDischargeLongOk(void);
 #endif /* INC_BAT_H_ */

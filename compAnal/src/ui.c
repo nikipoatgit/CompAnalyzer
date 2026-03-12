@@ -237,8 +237,11 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 	static uint32_t last_btn_IT = 0;
 	uint32_t now = HAL_GetTick();
 
-	if (now - last_btn_IT < DEBOUNCE_MS)
-		return;
+	/*
+	 * was hardware DEBOUNCING is expected
+	 */
+//	if (now - last_btn_IT < DEBOUNCE_MS)
+//		return;
 
 	last_btn_IT = now;
 
@@ -265,6 +268,9 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 	if (state && !btn[id].pressed) {
 		btn[id].pressed = 1;
 		btn[id].pressTick = now;
+		if (id == BTN_PLUS || id == BTN_MINUS) {
+			btn[id].okEvent  = 1;
+		}
 	}
 
 	/* RELEASE (rising edge) */
@@ -289,18 +295,26 @@ void checkBtnState(void)
     static uint32_t lastRepeatMinus = 0;
 
     /* PLUS */
-    if (btn[BTN_PLUS].pressed) {
+    if (btn[BTN_PLUS].pressed || btn[BTN_PLUS].okEvent ) {
         uint32_t held = now - btn[BTN_PLUS].pressTick;
-        if (now - lastRepeatPlus >= REPEAT_MS) {
+    	if (btn[BTN_PLUS].okEvent  == 1){
+    		actionPlusMinusBtn(1);
+    		btn[BTN_PLUS].okEvent = 0;
+    	}
+        else if (now - lastRepeatPlus >= REPEAT_MS) {
             lastRepeatPlus = now;
             actionPlusMinusBtn(held < LONG_PRESS_MS ? 1 : 10);
         }
     }
 
     /* MINUS */
-    else if (btn[BTN_MINUS].pressed) {
+    else if (btn[BTN_MINUS].pressed || btn[BTN_MINUS].okEvent ) {
         uint32_t held = now - btn[BTN_MINUS].pressTick;
-        if (now - lastRepeatMinus >= REPEAT_MS) {
+    	if (btn[BTN_PLUS].okEvent  == 1){
+    	    actionPlusMinusBtn(1);
+    	    btn[BTN_PLUS].okEvent = 0;
+    	}
+        else if (now - lastRepeatMinus >= REPEAT_MS) {
             lastRepeatMinus = now;
             actionPlusMinusBtn(held < LONG_PRESS_MS ? -1 : -10);
         }
@@ -318,7 +332,7 @@ void checkBtnState(void)
     /* BACK */
     else if (btn[BTN_BACK].okEvent) {
         btn[BTN_BACK].okEvent = 0;
-        if (btn[BTN_OK].okIsLong)
+        if (btn[BTN_BACK].okIsLong)
             actionLongBack();
         else
         	actionBack();

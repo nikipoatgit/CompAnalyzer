@@ -16,14 +16,14 @@
 extern ADC_HandleTypeDef hadc1;
 
 // converts 6767 to 67.67 string
-static void convertDecimalToString(uint16_t value, char *string);
+ void convertDecimalToString(uint16_t value, char *string);
 // converts 67674 to 67674 string
-static void convertIntegerToString(uint16_t value, char *string);
+ void convertIntegerToString(uint16_t value, char *string);
 // converts 4566 to .4566 string
-static void convertFloatToString(uint16_t value, char *string);
+ void convertFloatToString(uint16_t value, char *string);
 
-static void getStringVBatAdcValue(char *Voltage);
+ void getStringVBatAdcValue(char *Voltage);
 
-static uint16_t getVbatAdcValue();
+uint16_t getVbatAdcValue(void);
 
 #endif /* SRC_UTILITY_H_ */

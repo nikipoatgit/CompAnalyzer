@@ -20,9 +20,9 @@
 #define OK_GPIO_Port GPIOA
 #define BACK_GPIO_Port GPIOA
 
-#define DEBOUNCE_MS 10
-#define LONG_PRESS_MS   800
-#define REPEAT_MS 100
+#define DEBOUNCE_MS 1
+#define LONG_PRESS_MS 2000
+#define REPEAT_MS 500
 #define OK_LONG_MS 2000
 
 typedef enum {

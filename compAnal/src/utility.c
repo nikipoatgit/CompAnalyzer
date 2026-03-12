@@ -14,7 +14,7 @@
 @params char *string , puts 5 char is above accordang to the number of digits
 @return void
 */
-static void convertDecimalToString(uint16_t value, char *string) {
+ void convertDecimalToString(uint16_t value, char *string) {
 	string[5] = '\0';
 	string[4] = (value % 10) + '0';
 	value = value / 10;
@@ -33,7 +33,7 @@ static void convertDecimalToString(uint16_t value, char *string) {
 @params char *string , puts 5 char is above accordang to the number of digits
 @return void
 */
-static void convertIntegerToString(uint16_t value, char *string) {
+ void convertIntegerToString(uint16_t value, char *string) {
 	string[5] = '\0';
 	string[4] = (value % 10) + '0';
 	value = value / 10;
@@ -52,7 +52,7 @@ static void convertIntegerToString(uint16_t value, char *string) {
 @params char *string , puts 5 char is above accordang to the number of digits
 @return void
 */
-static void convertFloatToString(uint16_t value, char *string) {
+ void convertFloatToString(uint16_t value, char *string) {
 	string[5] = '\0';
 	string[4] = (value % 10) + '0';
 	value = value / 10;
@@ -70,7 +70,7 @@ static void convertFloatToString(uint16_t value, char *string) {
 @params char *string , puts 5 char is above accordang to the number of digits
 @return void
 */
-static void convertTimeToString(uint16_t value, char *string) {
+ void convertTimeToString(uint16_t value, char *string) {
 	string[5] = '\0';
 	string[4] = (value % 10) + '0';
 	value = value / 10;
@@ -87,7 +87,7 @@ static void convertTimeToString(uint16_t value, char *string) {
 @brief convert decimal number into a string eg 1262 -> 12.62
 @params char * Volatge  
 */
-static void getStringVBatAdcValue(char *Voltage) {
+ void getStringVBatAdcValue(char *Voltage) {
 	uint32_t adcValue = 0x00;
 	if (HAL_ADC_Start(&hadc1) == HAL_OK) {
 		HAL_ADC_PollForConversion(&hadc1, HAL_MAX_DELAY);
@@ -102,7 +102,7 @@ static void getStringVBatAdcValue(char *Voltage) {
 @brief returns bat voltage in this format 1226  == 12.26v
 @params void
 */
-static uint16_t getVbatAdcValue() {
+ uint16_t getVbatAdcValue() {
 	uint32_t adcValue = 0x00;
 	if (HAL_ADC_Start(&hadc1) == HAL_OK) {
 		HAL_ADC_PollForConversion(&hadc1, HAL_MAX_DELAY);

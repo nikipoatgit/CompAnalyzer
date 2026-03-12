@@ -5,6 +5,7 @@
  *      Author: nikhi
  */
 #include "bat.h"
+#include "utility.h"
 
 TestingParams testingParams = {0};
 
@@ -164,7 +165,7 @@ void startBatteryDischargeTesting(void)
     testingParams.time = 0;
     testingParams.testingEnable = SET;
 
-    uint32_t start_tick = Hal_GetTick();
+    uint32_t start_tick = HAL_GetTick();
     uint32_t last_tick = start_tick;
     uint32_t page_tick = start_tick;
 
@@ -182,11 +183,11 @@ void startBatteryDischargeTesting(void)
 
     while (testingParams.testingEnable)
     {
-        uint32_t now = Hal_GetTick();
+        uint32_t now = HAL_GetTick();
         uint32_t dt = now - last_tick;
         last_tick = now;
 
-        uint16_t vBat = checkBatCutoffAndGetBatV();
+        checkBatCutoffAndGetBatV();
 
         if (DataValues.modeBat != SCR_BAT_DISCHARGE_SET_MODE_OPTIONS_CC)
         {
@@ -270,7 +271,6 @@ uint16_t convertTo12bit(uint16_t iBat)
 
     return (uint16_t)temp;
 }
-
 
 void UpdateDisplayDischargingTestPage0(void){
 		setCursor(0, 0);
