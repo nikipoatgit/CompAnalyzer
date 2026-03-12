@@ -7,7 +7,13 @@
 
 #include "utility.h"
 
-// converts 6767 to 67.67 string
+
+/*
+@brief convert decimal number into a string eg 6767 -> 67.67
+@params uint16_t value , amy digit after 4th place is discarded 
+@params char *string , puts 5 char is above accordang to the number of digits
+@return void
+*/
 static void convertDecimalToString(uint16_t value, char *string) {
 	string[5] = '\0';
 	string[4] = (value % 10) + '0';
@@ -20,7 +26,13 @@ static void convertDecimalToString(uint16_t value, char *string) {
 	string[0] = (value % 10) + '0';
 }
 
-// converts 67674 to 67674 string
+
+/*
+@brief convert decimal number into a string eg 67674 -> 67674
+@params uint16_t value , amy digit after 5th place is discarded 
+@params char *string , puts 5 char is above accordang to the number of digits
+@return void
+*/
 static void convertIntegerToString(uint16_t value, char *string) {
 	string[5] = '\0';
 	string[4] = (value % 10) + '0';
@@ -34,7 +46,12 @@ static void convertIntegerToString(uint16_t value, char *string) {
 	string[0] = (value % 10) + '0';
 }
 
-// converts 4566 to .4566 string
+/*
+@brief convert decimal number into a string eg 7674 -> .7674
+@params uint16_t value , amy digit after 4th place is discarded 
+@params char *string , puts 5 char is above accordang to the number of digits
+@return void
+*/
 static void convertFloatToString(uint16_t value, char *string) {
 	string[5] = '\0';
 	string[4] = (value % 10) + '0';
@@ -47,7 +64,12 @@ static void convertFloatToString(uint16_t value, char *string) {
 	string[0] = '.';
 }
 
-//
+/*
+@brief convert decimal number into a string eg 7674 -> .7674
+@params uint16_t value , any digit after 4th place is discarded 
+@params char *string , puts 5 char is above accordang to the number of digits
+@return void
+*/
 static void convertTimeToString(uint16_t value, char *string) {
 	string[5] = '\0';
 	string[4] = (value % 10) + '0';
@@ -60,6 +82,11 @@ static void convertTimeToString(uint16_t value, char *string) {
 	string[0] = '.';
 }
 
+/*
+
+@brief convert decimal number into a string eg 1262 -> 12.62
+@params char * Volatge  
+*/
 static void getStringVBatAdcValue(char *Voltage) {
 	uint32_t adcValue = 0x00;
 	if (HAL_ADC_Start(&hadc1) == HAL_OK) {
@@ -71,6 +98,10 @@ static void getStringVBatAdcValue(char *Voltage) {
 	convertDecimalToString(vBat, Voltage);
 }
 
+/*
+@brief returns bat voltage in this format 1226  == 12.26v
+@params void
+*/
 static uint16_t getVbatAdcValue() {
 	uint32_t adcValue = 0x00;
 	if (HAL_ADC_Start(&hadc1) == HAL_OK) {

@@ -21,6 +21,11 @@ void setBatOK(void) {
 	DisplayParams.cursor = 0;
 }
 
+/* 
+@brief set the home page of battery also draws arrows on the screen
+@params void
+@return void
+*/
 void setBatHomePage(void) {
 	setCursor(0, 0);
 	drawItem("Charging", SCR_BAT_OPTIONS_CHARGE);
