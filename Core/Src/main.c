@@ -254,6 +254,7 @@ static void MX_I2C1_Init(void)
   */
 static void MX_TIM1_Init(void)
 {
+
   /* USER CODE BEGIN TIM1_Init 0 */
 
   /* USER CODE END TIM1_Init 0 */
@@ -336,7 +337,7 @@ static void MX_GPIO_Init(void)
 
   /*Configure GPIO pins : PLUS_Pin MINUS_Pin OK_Pin BACK_Pin */
   GPIO_InitStruct.Pin = PLUS_Pin|MINUS_Pin|OK_Pin|BACK_Pin;
-  GPIO_InitStruct.Mode = GPIO_MODE_IT_RISING_FALLING;
+  GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
   GPIO_InitStruct.Pull = GPIO_NOPULL;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 

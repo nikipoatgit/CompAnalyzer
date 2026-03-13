@@ -15,9 +15,16 @@
 
 dParams DisplayParams = { 0 };
 dataValues DataValues = { 0 };
-BtnState_t btn[BTN_COUNT];
+BtnState_t btn[BTN_COUNT] = {0};
+
 
 void initUi(void) {
+	DataValues.vCutoffBat = 100;
+	DataValues.kBat = 1100;
+	DataValues.cBat = 1000;
+	DataValues.iBat = 12345;
+
+
 	HAL_Delay(1000);
 	setHomePage();
 }
@@ -93,6 +100,16 @@ void actionPlusMinusBtn(int8_t direction) {
 		}
 		// draw voltage set screen
 		break;
+
+	case SCR_BAT_DISCHARGE_PAGE_1_SET:
+		if (DisplayParams.editing) {
+			batEditParamPlusMinus(direction);
+		} else {
+			batNavigateItem(direction);
+		}
+		// draw voltage set screen
+		break;
+
 	case SCR_FREQ:
 		// draw frequency screen
 		break;
@@ -100,7 +117,6 @@ void actionPlusMinusBtn(int8_t direction) {
 	default:
 		somethingWentWrong();
 		// safety fallback (invalid ScreenID)
-		break;
 	}
 }
 
@@ -122,7 +138,7 @@ void actionOK() {
 		break;
 
 	case SCR_BAT_DISCHARGE_PAGE_1_SET:
-
+		setBatDischargeOK();
 		// draw current set screen
 		break;
 
@@ -233,56 +249,25 @@ void actionBack() {
 	}
 }
 
-void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
-	static uint32_t last_btn_IT = 0;
-	uint32_t now = HAL_GetTick();
+void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin)
+{
+	static uint32_t debounceTick = 0;
 
-	/*
-	 * was hardware DEBOUNCING is expected
-	 */
-//	if (now - last_btn_IT < DEBOUNCE_MS)
-//		return;
+    uint32_t now = HAL_GetTick();
 
-	last_btn_IT = now;
+    if ( now - debounceTick < DEBOUNCETICK ) return;
+    debounceTick = now;
 
-	uint8_t id;
-	uint8_t state;
+    uint8_t id;
 
-	if (GPIO_Pin == PLUS_Pin) {
-		id = BTN_PLUS;
-		state = BTN_PLUS_READ();     // 1 = pressed or currently reset
-	} else if (GPIO_Pin == MINUS_Pin) {
-		id = BTN_MINUS;
-		state = BTN_MINUS_READ();
-	} else if (GPIO_Pin == OK_Pin) {
-		id = BTN_OK;
-		state = BTN_OK_READ();
-	} else if (GPIO_Pin == BACK_Pin) {
-		id = BTN_BACK;
-		state = BTN_BACK_READ();
-	} else {
-		return;
-	}
+    if (GPIO_Pin == PLUS_Pin) id = BTN_PLUS;
+    else if (GPIO_Pin == MINUS_Pin) id = BTN_MINUS;
+    else if (GPIO_Pin == OK_Pin) id = BTN_OK;
+    else if (GPIO_Pin == BACK_Pin) id = BTN_BACK;
+    else return;
 
-	/* PRESS (falling edge) */
-	if (state && !btn[id].pressed) {
-		btn[id].pressed = 1;
-		btn[id].pressTick = now;
-		if (id == BTN_PLUS || id == BTN_MINUS) {
-			btn[id].okEvent  = 1;
-		}
-	}
-
-	/* RELEASE (rising edge) */
-	else if (!state && btn[id].pressed) {
-		// TODO : can be optimize with less than
-	    if (id == BTN_OK || id == BTN_BACK) {
-	        uint32_t held = now - btn[id].pressTick;
-	        btn[id].okIsLong = (held >= OK_LONG_MS);
-	        btn[id].okEvent  = 1;
-	    }
-	    btn[id].pressed = 0;
-	}
+    btn[id].pressed = 1;
+    btn[id].pressTick = now;
 }
 
 
@@ -291,55 +276,41 @@ void HAL_GPIO_EXTI_Callback(uint16_t GPIO_Pin) {
 void checkBtnState(void)
 {
     uint32_t now = HAL_GetTick();
-    static uint32_t lastRepeatPlus  = 0;
-    static uint32_t lastRepeatMinus = 0;
+//    static uint32_t lastRepeatPlus = 0;
+//    static uint32_t lastRepeatMinus = 0;
 
     /* PLUS */
-    if (btn[BTN_PLUS].pressed || btn[BTN_PLUS].okEvent ) {
-        uint32_t held = now - btn[BTN_PLUS].pressTick;
-    	if (btn[BTN_PLUS].okEvent  == 1){
-    		actionPlusMinusBtn(1);
-    		btn[BTN_PLUS].okEvent = 0;
-    	}
-        else if (now - lastRepeatPlus >= REPEAT_MS) {
-            lastRepeatPlus = now;
-            actionPlusMinusBtn(held < LONG_PRESS_MS ? 1 : 10);
-        }
+    if (btn[BTN_PLUS].pressed) {
+        actionPlusMinusBtn(1);
+        btn[BTN_PLUS].pressed = 0;
     }
 
     /* MINUS */
-    else if (btn[BTN_MINUS].pressed || btn[BTN_MINUS].okEvent ) {
-        uint32_t held = now - btn[BTN_MINUS].pressTick;
-    	if (btn[BTN_PLUS].okEvent  == 1){
-    	    actionPlusMinusBtn(1);
-    	    btn[BTN_PLUS].okEvent = 0;
-    	}
-        else if (now - lastRepeatMinus >= REPEAT_MS) {
-            lastRepeatMinus = now;
-            actionPlusMinusBtn(held < LONG_PRESS_MS ? -1 : -10);
-        }
+    if (btn[BTN_MINUS].pressed) {
+        actionPlusMinusBtn(-1);
+        btn[BTN_MINUS].pressed = 0;
     }
 
-    /* OK (release-latched) */
-    else if (btn[BTN_OK].okEvent) {
-        btn[BTN_OK].okEvent = 0;
-        if (btn[BTN_OK].okIsLong)
-            actionLongOk();
-        else
-            actionOK();
+    /* OK */
+    if (btn[BTN_OK].pressed) {
+    	if (BTN_OK_READ()){
+    		if (now - btn[BTN_OK].pressTick > LONG_PRESS_MS){
+    			actionLongOk();
+    			btn[BTN_OK].pressed = 0;
+    		}
+    	}
+    	else {
+			actionOK();
+			btn[BTN_OK].pressed = 0;
+    	}
     }
 
     /* BACK */
-    else if (btn[BTN_BACK].okEvent) {
-        btn[BTN_BACK].okEvent = 0;
-        if (btn[BTN_BACK].okIsLong)
-            actionLongBack();
-        else
-        	actionBack();
-
+    if (btn[BTN_BACK].pressed) {
+        actionBack();
+        btn[BTN_BACK].pressed = 0;
     }
 }
-
 
 void refreshUi(void) {
 	switch (DisplayParams.ScreenID) {

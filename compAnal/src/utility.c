@@ -64,8 +64,28 @@
 	string[0] = '.';
 }
 
+
+ /*
+ @brief convert decimal number into a string eg 7674 -> 7.674
+ @params uint16_t value , amy digit after 4th place is discarded
+ @params char *string , puts 5 char is above accordang to the number of digits
+ @return void
+ */
+ void convertFloatToString1(uint16_t value, char *string) {
+ 	string[5] = '\0';
+ 	string[4] = (value % 10) + '0';
+ 	value = value / 10;
+ 	string[3] = (value % 10) + '0';
+ 	value = value / 10;
+ 	string[2] = (value % 10) + '0';
+ 	string[1] = '.';
+ 	value = value / 10;
+ 	string[0] = (value % 10) + '0';
+
+ }
+
 /*
-@brief convert decimal number into a string eg 7674 -> .7674
+@brief convert decimal number into a string eg TODO
 @params uint16_t value , any digit after 4th place is discarded 
 @params char *string , puts 5 char is above accordang to the number of digits
 @return void

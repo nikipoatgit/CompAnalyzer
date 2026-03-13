@@ -20,6 +20,9 @@ extern dataValues DataValues;
 extern TIM_HandleTypeDef * PointerToTimerStruct;
 
 #define tim_channel TIM_CHANNEL_1
+#define BATTESTPAGETOGGLEDELAY 5000
+#define BATTESTPAGEREFRESHEDELAY 500
+
 
 typedef struct {
 	uint32_t mah;

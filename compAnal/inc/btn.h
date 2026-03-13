@@ -20,10 +20,10 @@
 #define OK_GPIO_Port GPIOA
 #define BACK_GPIO_Port GPIOA
 
-#define DEBOUNCE_MS 1
-#define LONG_PRESS_MS 2000
-#define REPEAT_MS 500
-#define OK_LONG_MS 2000
+#define DEBOUNCETICK 100
+#define LONG_PRESS_MS   2000
+#define REPEAT_START_MS 1000
+#define REPEAT_MS       100
 
 typedef enum {
 	BTN_PLUS = 0, BTN_MINUS = 1, BTN_OK = 2, BTN_BACK = 3, BTN_COUNT = 4
@@ -32,8 +32,6 @@ typedef enum {
 typedef struct {
 	uint32_t pressTick;
 	uint8_t pressed;
-	uint8_t okEvent;
-	uint8_t okIsLong;
 } BtnState_t;
 
 #define BTN_PLUS_READ()   (HAL_GPIO_ReadPin(PLUS_GPIO_Port,  PLUS_Pin)  == GPIO_PIN_RESET)

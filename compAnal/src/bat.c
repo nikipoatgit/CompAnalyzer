@@ -74,14 +74,15 @@ void setBatDischargePage0(void) {
 }
 
 void setBatDischargeOK(void) {
-	switch (DisplayParams.cursor) {
-	case SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF:
-		enableEditing();
-		break;
-	case SCR_BAT_DISCHARGE_SET_OPTIONS_MODE:
-		enableEditing();
-		break;
-	}
+	enableEditing();
+//	switch (DisplayParams.cursor) {
+//	case SCR_BAT_DISCHARGE_SET_OPTIONS_CUTOFF:
+//		enableEditing();
+//		break;
+//	case SCR_BAT_DISCHARGE_SET_OPTIONS_MODE:
+//		enableEditing();
+//		break;
+//	}
 }
 
 
@@ -102,7 +103,8 @@ void setBatDischargeBack(void) {
 	if (DisplayParams.editing == 1) {
 		disableEditing();
 	} else {
-		DisplayParams.cursor = SCR_BAT;
+		DisplayParams.ScreenID = SCR_BAT;
+		DisplayParams.cursor = 0;
 	}
 
 }
@@ -112,17 +114,17 @@ void setBatDischargePage1(void) {
 	setCursor(0, 0);
 	writeString("I(ma): ");  // 6 char
 	char string[6];
-	convertDecimalToString(DataValues.iBat, string);
-	drawItem(string, SCR_BAT_DISCHARGE_SET_OPTIONS_I); //7 char
-	writeString("   "); // 2 char
+	convertIntegerToString(DataValues.iBat, string);
+	drawItem(string, SCR_BAT_DISCHARGE_SET_OPTIONS_I); // 5 + 1 char
+	writeString("    "); // 4 char
 
 	setCursor(2, 0);
-	writeChar('K'); //1 char
-	convertFloatToString(DataValues.kBat, string);
-	drawItem(string, SCR_BAT_DISCHARGE_SET_OPTIONS_K); // 7 char
-	writeChar('C'); // 1 char
-	convertFloatToString(DataValues.cBat, string);
-	drawItem(string, SCR_BAT_DISCHARGE_SET_OPTIONS_C); // 7 char
+	writeString("K:"); //2 char
+	convertFloatToString1(DataValues.kBat, string);
+	drawItem(string, SCR_BAT_DISCHARGE_SET_OPTIONS_K); // 5 char + 1
+	writeString("C:");  // 3 char
+	convertIntegerToString(DataValues.cBat, string);
+	drawItem(string, SCR_BAT_DISCHARGE_SET_OPTIONS_C); // 5 char + 1
 }
 
 //determine which params will be edited
@@ -171,6 +173,12 @@ void startBatteryDischargeTesting(void)
 
     uint8_t page = 0;
 
+    uint64_t charge_uC = 0;
+    uint64_t time_ms = 0;
+
+    uint32_t hh = 0;
+    uint32_t mm = 0;
+
     HAL_TIM_PWM_Start(PointerToTimerStruct, tim_channel);
     __HAL_TIM_SET_COMPARE(PointerToTimerStruct, tim_channel, 0);
 
@@ -184,6 +192,9 @@ void startBatteryDischargeTesting(void)
     while (testingParams.testingEnable)
     {
         uint32_t now = HAL_GetTick();
+
+    	if (now - last_tick < BATTESTPAGEREFRESHEDELAY) continue ;
+
         uint32_t dt = now - last_tick;
         last_tick = now;
 
@@ -195,19 +206,35 @@ void startBatteryDischargeTesting(void)
         }
 
         /* ---- mAh  ---- */
-        testingParams.mah += ((uint32_t)testingParams.iSet * dt) / 3600000;
+        // testingParams.iSet in mA
+        // dt in ms
+        //
+        charge_uC += (uint32_t)testingParams.iSet * dt;
+
+        if ( charge_uC > 3600000){
+            testingParams.mah++;
+            charge_uC -= 3600000;
+        }
 
         /* ---- time calculation ---- */
-        uint32_t elapsed = now - start_tick;
-        uint32_t seconds = elapsed / 1000;
+        time_ms += dt;
 
-        uint32_t hh = seconds / 3600;
-        uint32_t mm = (seconds % 3600) / 60;
+        if (time_ms >= 60000)
+        {
+            mm++;
+            time_ms -= 60000;
+        }
+
+        if (mm >= 60)
+        {
+            hh++;
+            mm = 0;
+        }
 
         testingParams.time = hh * 100 + mm;
 
         /* ---- page toggle every 2s ---- */
-        if (now - page_tick >= 2000)
+        if (now - page_tick >= BATTESTPAGETOGGLEDELAY)
         {
             page ^= 1;
             page_tick = now;
@@ -223,21 +250,22 @@ void startBatteryDischargeTesting(void)
     __HAL_TIM_SET_COMPARE(PointerToTimerStruct, tim_channel, 0);
     HAL_TIM_PWM_Stop(PointerToTimerStruct, tim_channel);
 
-    while (1)
-    {
-        if (btn[BTN_BACK].okEvent)
-        {
-            btn[BTN_BACK].okEvent = 0;
-
-            if (btn[BTN_OK].okIsLong)
-            {
-                setBatDischargeLongBack();
-                return;
-            }
-        }
-
-        UpdateDisplayDischargingTestPage0();
-    }
+//	TODO : FIX THIS
+//    while (1)
+//    {
+//        if (btn[BTN_BACK].okEvent)
+//        {
+//            btn[BTN_BACK].okEvent = 0;
+//
+//            if (btn[BTN_OK].okIsLong)
+//            {
+//                setBatDischargeLongBack();
+//                return;
+//            }
+//        }
+//
+//        UpdateDisplayDischargingTestPage0();
+//    }
 }
 
 
@@ -264,7 +292,7 @@ uint16_t checkBatCutoffAndGetBatV(void){
 
 uint16_t convertTo12bit(uint16_t iBat)
 {
-    uint32_t temp = (uint32_t)DataValues.kBat * DataValues.iBat + DataValues.cBat;
+    uint32_t temp = ( (uint32_t)DataValues.kBat * (uint32_t)DataValues.iBat )/10000 + DataValues.cBat;
 
     if (temp > 4095)
         temp = 4095;
@@ -290,25 +318,27 @@ void UpdateDisplayDischargingTestPage0(void){
 		writeString(string); //5
 		writeString(" "); // 1
 		writeString("cv:"); // 3
-		convertDecimalToString(testingParams.vCutoffSet,string); // 5
+		convertDecimalToString(testingParams.vCutoffSet,string);
+		writeString(string);// 5
+
 
 
 }
 void UpdateDisplayDischargingTestPage1(void){
 
 	setCursor(0, 0);
-	writeString("I:");  // 4
+	writeString("I:");  // 2
 	char string[6];
 	convertIntegerToString(testingParams.iSet, string);
 	writeString(string); //5
-	writeString("       "); // 7
+	writeString("         "); // 9
 
 
 	setCursor(2, 0);
 	writeString("w:"); // 2
 	convertIntegerToString(testingParams.power, string);
 	writeString(string); //5
-	writeString("       "); // 7
+	writeString("         "); // 9
 }
 
 

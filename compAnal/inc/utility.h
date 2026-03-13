@@ -21,6 +21,8 @@ extern ADC_HandleTypeDef hadc1;
  void convertIntegerToString(uint16_t value, char *string);
 // converts 4566 to .4566 string
  void convertFloatToString(uint16_t value, char *string);
+// converts 4555 to 4.555 string
+ void convertFloatToString1(uint16_t value, char *string);
 
  void getStringVBatAdcValue(char *Voltage);
 
