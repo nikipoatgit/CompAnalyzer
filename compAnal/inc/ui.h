@@ -15,9 +15,10 @@
 typedef enum {
 	SCR_HOME = 0,
 	SCR_BAT,
-	SCR_BAT_CHARGE,
 	SCR_BAT_SETUP,
 	SCR_BAT_RUN,
+	SCR_CHG_SETUP,
+	SCR_CHG_RUN,
 	SCR_CAP,
 	SCR_IND,
 	SCR_FREQ,
@@ -50,6 +51,14 @@ bool ui_is_ok(const btn_event_t *event);
 uint8_t ui_cycle(uint8_t index, uint8_t count, int8_t direction);
 /* Label followed by the '<' cursor if selected; it blinks while editing. */
 void ui_draw_item(const char *label, bool selected, bool editing);
+/* Fixed-point number, see util_format_fixed(). */
+void ui_write_number(uint32_t value, uint8_t int_digits, uint8_t decimals);
+void ui_draw_setting(uint32_t value, uint8_t int_digits, uint8_t decimals,
+		bool selected, bool editing);
+/* Change *value by a PLUS / MINUS event. The step grows while the button is
+ * held, and the value stops at the limits instead of wrapping around. */
+void ui_edit_value(uint16_t *value, const btn_event_t *event, uint16_t min,
+		uint16_t max);
 void ui_draw_rows(const char *row0, const char *row1);
 
 #endif /* INC_UI_H_ */

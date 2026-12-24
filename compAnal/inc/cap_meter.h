@@ -2,11 +2,13 @@
  * cap_meter.h - capacitance from the RC charging curve, without any UI
  *
  * Circuit: the capacitor sits between the ADC pin and GND. Two GPIOs reach the
- * same node through CAP_R_LOW_OHM and CAP_R_HIGH_OHM.
+ * same node through CAP_R_LOW_OHM and CAP_R_HIGH_OHM, and a transistor connects
+ * it to the supply through CAP_R_PULSE_OHM for the ESR measurement.
  */
 #ifndef INC_CAP_METER_H_
 #define INC_CAP_METER_H_
 
+#include <stdbool.h>
 #include <stdint.h>
 
 typedef enum {
@@ -25,6 +27,8 @@ void cap_meter_tick(uint32_t now);
 cap_meter_state_t cap_meter_state(void);
 /* Picofarads with the zero offset removed. Only valid in CAP_METER_OK. */
 float cap_meter_picofarads(void);
+/* Equivalent series resistance. False if the part is too small to tell. */
+bool cap_meter_esr(float *ohm);
 /* Take the present (small) reading as the stray capacitance of the leads. */
 void cap_meter_zero(void);
 

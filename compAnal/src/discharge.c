@@ -3,6 +3,7 @@
  */
 #include "discharge.h"
 #include "app_config.h"
+#include "battery.h"
 #include "hal.h"
 
 #define MA_MS_PER_MAH 3600000ull        /* 1 mAh = 3 600 000 mA*ms */
@@ -15,24 +16,25 @@ static uint64_t s_energy;  /* mA * 10 mV * ms */
 static uint32_t s_last_tick;
 static uint8_t s_low_samples;
 static uint8_t s_adc_failures;
+static uint8_t s_hot_samples;
 
-bool discharge_read_voltage(uint16_t *v_cv)
+static bool read_voltage(uint16_t *v_cv)
 {
-	const uint64_t denominator = (uint64_t)HAL_ADC_FULL_SCALE
-			* BAT_ADC_AVERAGE * BAT_DIVIDER_DEN;
-	uint32_t sum = 0;
+	uint32_t mv;
 
-	for (uint32_t i = 0; i < BAT_ADC_AVERAGE; i++) {
-		uint16_t raw;
-
-		if (hal_adc_read(HAL_ADC_BATTERY, &raw) != HAL_STATUS_OK) {
-			return false;
-		}
-		sum += raw;
+	if (!battery_read_mv(&mv)) {
+		return false;
 	}
-	*v_cv = (uint16_t)(((uint64_t)sum * BAT_ADC_VREF_CV * BAT_DIVIDER_NUM
-			+ denominator / 2u) / denominator);
+	*v_cv = (uint16_t)((mv + 5u) / 10u);
 	return true;
+}
+
+/* A test without a sensor is allowed, so a missing one counts as cool. */
+static bool too_hot(void)
+{
+	int16_t deci_c;
+
+	return battery_read_temperature(&deci_c) && deci_c > BAT_TEMP_MAX_DC;
 }
 
 /* Largest current the PWM can express with this calibration. */
@@ -77,7 +79,7 @@ static bool apply_current(uint32_t i_ma)
 static void finish(discharge_state_t state)
 {
 	if (hal_load_set_duty(0) != HAL_STATUS_OK) {
-		hal_load_emergency_off();
+		hal_emergency_off();
 		state = DISCHARGE_FAULT_LOAD;
 	}
 	s_status.i_ma = 0;
@@ -113,9 +115,14 @@ discharge_state_t discharge_start(const discharge_config_t *config,
 	s_energy = 0;
 	s_low_samples = 0;
 	s_adc_failures = 0;
+	s_hot_samples = 0;
 	s_last_tick = now;
 
-	if (!discharge_read_voltage(&s_status.v_cv)) {
+	if (hal_charger_set_duty(0) != HAL_STATUS_OK) {
+		finish(DISCHARGE_FAULT_LOAD); /* never discharge the charger */
+		return s_status.state;
+	}
+	if (!read_voltage(&s_status.v_cv)) {
 		finish(DISCHARGE_FAULT_ADC);
 		return s_status.state;
 	}
@@ -146,7 +153,7 @@ void discharge_tick(uint32_t now)
 	}
 	integrate(now);
 
-	if (!discharge_read_voltage(&v_cv)) {
+	if (!read_voltage(&v_cv)) {
 		if (++s_adc_failures >= BAT_ADC_FAIL_LIMIT) {
 			finish(DISCHARGE_FAULT_ADC);
 		}
@@ -154,6 +161,12 @@ void discharge_tick(uint32_t now)
 	}
 	s_adc_failures = 0;
 	s_status.v_cv = v_cv;
+
+	s_hot_samples = too_hot() ? (uint8_t)(s_hot_samples + 1u) : 0u;
+	if (s_hot_samples >= BAT_CUTOFF_SAMPLES) {
+		finish(DISCHARGE_FAULT_HOT);
+		return;
+	}
 
 	if (v_cv < s_config.cutoff_cv || v_cv == 0) {
 		if (++s_low_samples >= BAT_CUTOFF_SAMPLES) {

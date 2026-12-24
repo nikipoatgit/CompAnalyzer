@@ -5,6 +5,7 @@
  *      Author: nikhi
  */
 #include "cap.h"
+#include "app_config.h"
 #include "cap_meter.h"
 #include "utility.h"
 
@@ -23,19 +24,44 @@ static void cap_event(const btn_event_t *event, uint32_t now)
 	}
 }
 
-static void cap_draw(void)
+/* C: 123.45uF / ESR:00.12 D:0.05 */
+static void draw_value(void)
 {
 	char text[UTIL_FORMAT_SIZE];
+	float picofarads = cap_meter_picofarads();
+	float esr;
 
+	util_format_si(text, picofarads, "pnum");
+	ui_draw_rows("C: ", "");
+	lcd_set_cursor(0, 3);
+	lcd_write_string(text);
+	lcd_write_char('F');
+	lcd_set_cursor(1, 0);
+	if (cap_meter_esr(&esr)) {
+		/* D = tan(delta) = 2 pi f C ESR */
+		float dissipation = 6.2831853f * CAP_DISSIPATION_HZ * picofarads
+				* 1.0e-12f * esr;
+
+		if (dissipation > 9.99f) {
+			dissipation = 9.99f;
+		}
+		lcd_write_string("ESR:");
+		ui_write_number((uint32_t)(esr * 100.0f + 0.5f), 2, 2);
+		lcd_write_string(" D:");
+		ui_write_number((uint32_t)(dissipation * 100.0f + 0.5f), 1, 2);
+	} else {
+		lcd_write_string("OK = ZERO");
+	}
+}
+
+static void cap_draw(void)
+{
 	switch (cap_meter_state()) {
 	case CAP_METER_WAIT:
 		ui_draw_rows("CAPACITANCE", "MEASURING...");
 		break;
 	case CAP_METER_OK:
-		util_format_si(text, cap_meter_picofarads(), "pnum");
-		ui_draw_rows("CAP     OK=ZERO", "C: ");
-		lcd_write_string(text);
-		lcd_write_char('F');
+		draw_value();
 		break;
 	case CAP_METER_OVER_RANGE:
 		ui_draw_rows("CAPACITANCE", "OVER RANGE");

@@ -8,7 +8,6 @@
 #ifndef INC_DISCHARGE_H_
 #define INC_DISCHARGE_H_
 
-#include <stdbool.h>
 #include <stdint.h>
 
 typedef enum {
@@ -33,7 +32,8 @@ typedef enum {
 	DISCHARGE_REFUSED_LOW,    /* not started: already below cutoff */
 	DISCHARGE_REFUSED_CONFIG, /* not started: setpoint or k/c unusable */
 	DISCHARGE_FAULT_ADC,
-	DISCHARGE_FAULT_LOAD
+	DISCHARGE_FAULT_LOAD,
+	DISCHARGE_FAULT_HOT
 } discharge_state_t;
 
 typedef struct {
@@ -53,8 +53,5 @@ void discharge_tick(uint32_t now);
 /* Switches the load off at once. Harmless if no test is running. */
 void discharge_stop(uint32_t now);
 const discharge_status_t *discharge_status(void);
-
-/* Averaged battery voltage in 10 mV units. False if the ADC failed. */
-bool discharge_read_voltage(uint16_t *v_cv);
 
 #endif /* INC_DISCHARGE_H_ */

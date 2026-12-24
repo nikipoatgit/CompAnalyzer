@@ -17,7 +17,8 @@ typedef enum {
 	PHASE_STOPPED = 0,
 	PHASE_PAUSE,
 	PHASE_DISCHARGE,
-	PHASE_CHARGE
+	PHASE_CHARGE,
+	PHASE_ESR
 } phase_t;
 
 static cap_meter_state_t s_state;
@@ -28,6 +29,9 @@ static uint32_t s_charge_us;   /* start of the charge */
 static uint16_t s_start_raw;
 static float s_picofarads;
 static float s_zero_pf;
+static float s_esr_ohm;
+static float s_esr_sum;
+static uint8_t s_esr_pulses;
 
 static void begin_discharge(uint32_t now)
 {
@@ -46,6 +50,15 @@ static void complete(cap_meter_state_t state, uint32_t now)
 	s_state = state;
 	s_phase = PHASE_PAUSE;
 	s_phase_tick = now;
+}
+
+static void begin_esr(uint32_t now)
+{
+	(void)hal_cap_drive(HAL_CAP_DISCHARGE);
+	s_phase = PHASE_ESR;
+	s_phase_tick = now;
+	s_esr_pulses = 0;
+	s_esr_sum = 0.0f;
 }
 
 static void change_range(bool high, uint32_t now)
@@ -75,6 +88,11 @@ static void evaluate(uint16_t raw, uint32_t elapsed_us, uint32_t now)
 		/* us / ohm = uF = 1e6 pF */
 		s_picofarads = (float)elapsed_us * 1.0e6f / (ohm * logf(ratio));
 	}
+	if (s_picofarads >= CAP_ESR_MIN_PF) {
+		begin_esr(now);
+		return;
+	}
+	s_esr_ohm = -1.0f;
 	complete(CAP_METER_OK, now);
 }
 
@@ -127,10 +145,74 @@ static void tick_discharge(uint32_t now)
 	}
 }
 
+/*
+ * Just after switching on, (FS - v) / (FS - v0) = R / (R + ESR) * exp(-t / tau)
+ * with tau = (R + ESR) * C. C is known by now, so one sample gives the ESR;
+ * tau depends on it only weakly and a few iterations settle that.
+ */
+static float esr_from_sample(uint16_t v0, uint16_t v, uint32_t elapsed_us)
+{
+	float full = (float)HAL_ADC_FULL_SCALE;
+	float remaining = (full - (float)v) / (full - (float)v0);
+	float microfarads = s_picofarads * 1.0e-6f;
+	float total = CAP_R_PULSE_OHM;
+
+	for (int i = 0; i < 4; i++) {
+		total = CAP_R_PULSE_OHM
+				* expf(-(float)elapsed_us / (total * microfarads)) / remaining;
+	}
+	return total - CAP_R_PULSE_OHM;
+}
+
+/* One pulse per discharged pass; the average of all pulses is the result. */
+static void tick_esr(uint32_t now)
+{
+	uint16_t v0;
+	uint16_t v;
+	uint32_t start_us;
+	uint32_t elapsed_us;
+	hal_status_t status;
+
+	if (hal_adc_read(HAL_ADC_CAP, &v0) != HAL_STATUS_OK) {
+		complete(CAP_METER_ADC_ERROR, now);
+		return;
+	}
+	if (v0 > CAP_DISCHARGED_RAW) {
+		if (now - s_phase_tick >= CAP_DISCHARGE_TIMEOUT_MS) {
+			complete(CAP_METER_NOT_EMPTY, now);
+		}
+		return;
+	}
+
+	(void)hal_cap_drive(HAL_CAP_PULSE);
+	start_us = hal_micros();
+	status = hal_adc_read(HAL_ADC_CAP, &v);
+	elapsed_us = hal_micros() - start_us;
+	(void)hal_cap_drive(HAL_CAP_DISCHARGE);
+
+	if (status != HAL_STATUS_OK) {
+		complete(CAP_METER_ADC_ERROR, now);
+		return;
+	}
+	if (v >= CAP_SATURATED_RAW) {
+		v = CAP_SATURATED_RAW;
+	}
+	s_esr_sum += esr_from_sample(v0, v, elapsed_us);
+	if (++s_esr_pulses >= CAP_ESR_PULSES) {
+		s_esr_ohm = s_esr_sum / (float)CAP_ESR_PULSES;
+		if (s_esr_ohm < 0.0f) {
+			s_esr_ohm = 0.0f;
+		}
+		complete(CAP_METER_OK, now);
+	}
+	s_phase_tick = now;
+}
+
 void cap_meter_start(uint32_t now)
 {
 	s_state = CAP_METER_WAIT;
 	s_high_range = false;
+	s_esr_ohm = -1.0f;
 	begin_discharge(now);
 }
 
@@ -156,6 +238,9 @@ void cap_meter_tick(uint32_t now)
 	case PHASE_CHARGE:
 		tick_charge(now);
 		break;
+	case PHASE_ESR:
+		tick_esr(now);
+		break;
 	case PHASE_STOPPED:
 	default:
 		break;
@@ -172,6 +257,15 @@ float cap_meter_picofarads(void)
 	float value = s_picofarads - s_zero_pf;
 
 	return (value > 0.0f) ? value : 0.0f;
+}
+
+bool cap_meter_esr(float *ohm)
+{
+	if (s_state != CAP_METER_OK || s_esr_ohm < 0.0f) {
+		return false;
+	}
+	*ohm = s_esr_ohm;
+	return true;
 }
 
 void cap_meter_zero(void)

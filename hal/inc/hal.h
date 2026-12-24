@@ -8,7 +8,7 @@
  * Rules for a port
  *  - Every function returns in bounded time. Nothing may wait forever.
  *  - Functions are called from the main loop only, never from an interrupt,
- *    except hal_load_emergency_off() which must be callable from anywhere.
+ *    except hal_emergency_off() which must be callable from anywhere.
  *  - A feature the board does not have returns HAL_STATUS_UNSUPPORTED; the UI
  *    then shows "NOT AVAILABLE" for that instrument.
  *
@@ -30,7 +30,8 @@ typedef enum {
 
 /* ---- system ------------------------------------------------------------- */
 
-/* Bring up everything below. On return the load is off. Starts the watchdog. */
+/* Bring up everything below and start the watchdog. On return load and charger
+ * are off. */
 hal_status_t hal_init(void);
 
 /* Free-running counters, both wrap at 2^32. Always compare by subtraction. */
@@ -60,6 +61,7 @@ bool hal_button_is_pressed(hal_button_t button);
 typedef enum {
 	HAL_ADC_BATTERY = 0, /* battery voltage, after any divider */
 	HAL_ADC_CAP,         /* voltage of the capacitor under test */
+	HAL_ADC_TEMPERATURE, /* NTC on the battery, to GND with a pull-up */
 	HAL_ADC_COUNT
 } hal_adc_channel_t;
 
@@ -76,8 +78,15 @@ hal_status_t hal_adc_read(hal_adc_channel_t channel, uint16_t *raw);
 /* 0 = no current. The pin must be actively driven low at 0, never floating. */
 hal_status_t hal_load_set_duty(uint16_t duty);
 
-/* Safe from any context, including fault handlers and before hal_init(). */
-void hal_load_emergency_off(void);
+/* ---- charger reference (PWM -> RC filter -> current source) and enable ---- */
+
+/* Same scale as the load. 0 also disables the current source; anything else
+ * enables it. The caller keeps the load off while charging. */
+hal_status_t hal_charger_set_duty(uint16_t duty);
+
+/* Load and charger off, until the next reset. Safe from any context, including
+ * fault handlers and before hal_init(). */
+void hal_emergency_off(void);
 
 /* ---- display bus --------------------------------------------------------- */
 
@@ -105,10 +114,11 @@ hal_status_t hal_freq_stop(hal_freq_sample_t *sample);
 /* ---- capacitance front end ----------------------------------------------- */
 
 typedef enum {
-	HAL_CAP_OFF = 0,     /* both drive pins high impedance */
+	HAL_CAP_OFF = 0,     /* all drive pins inactive */
 	HAL_CAP_DISCHARGE,   /* pull the capacitor to GND through the low resistor */
 	HAL_CAP_CHARGE_LOW,  /* charge to ADC full scale through the low resistor */
-	HAL_CAP_CHARGE_HIGH  /* charge to ADC full scale through the high resistor */
+	HAL_CAP_CHARGE_HIGH, /* charge to ADC full scale through the high resistor */
+	HAL_CAP_PULSE        /* same through the pulse resistor, for ESR */
 } hal_cap_drive_t;
 
 hal_status_t hal_cap_drive(hal_cap_drive_t drive);

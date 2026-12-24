@@ -10,6 +10,10 @@
  *   ADC1_IN11  capacitor under test      PC1
  *   GPIO       capacitor drive, 1 kOhm   PC4
  *   GPIO       capacitor drive, 1 MOhm   PC5
+ *   GPIO       capacitor ESR pulse       PE13  (high = on)
+ *   TIM1_CH2   charger current reference PE11
+ *   GPIO       charger enable            PE12  (high = on)
+ *   ADC1_IN12  battery NTC               PC2
  *   IWDG       watchdog, about 3 s
  */
 #include "hal.h"
@@ -20,6 +24,17 @@ extern I2C_HandleTypeDef hi2c1;
 extern TIM_HandleTypeDef htim1;
 
 #define LOAD_CHANNEL TIM_CHANNEL_1
+#define CHARGER_CHANNEL TIM_CHANNEL_2
+
+/* Pin numbers in POWER_GPIO_Port. All of them must be low to be safe, and need
+ * external pull-down resistors for the time before the firmware runs. */
+#define POWER_GPIO_Port GPIOE
+#define LOAD_PWM_PIN 9u
+#define CHARGER_PWM_PIN 11u
+#define CHARGER_ENABLE_PIN 12u
+#define CAP_PULSE_PIN 13u
+
+#define TEMPERATURE_Pin GPIO_PIN_2 /* in CAP_GPIO_Port */
 
 #define FREQ_Pin GPIO_PIN_15
 #define FREQ_GPIO_Port GPIOA
@@ -40,6 +55,8 @@ extern TIM_HandleTypeDef htim1;
 /* Values of a two-bit field in GPIOx->MODER */
 #define PIN_MODE_OUTPUT 1u
 #define PIN_MODE_ANALOG 3u /* used as "high impedance" */
+
+static volatile bool s_emergency; /* outputs are locked until the next reset */
 
 static hal_freq_mode_t s_freq_mode;
 static uint32_t s_freq_start_count;
@@ -100,11 +117,45 @@ static void init_extra_pins(void)
 	gpio.Alternate = GPIO_AF1_TIM2;
 	HAL_GPIO_Init(FREQ_GPIO_Port, &gpio);
 
-	gpio.Pin = CAP_ADC_Pin | (1u << CAP_LOW_PIN) | (1u << CAP_HIGH_PIN);
+	gpio.Pin = CAP_ADC_Pin | TEMPERATURE_Pin | (1u << CAP_LOW_PIN)
+			| (1u << CAP_HIGH_PIN);
 	gpio.Mode = GPIO_MODE_ANALOG;
 	gpio.Pull = GPIO_NOPULL;
 	gpio.Alternate = 0;
 	HAL_GPIO_Init(CAP_GPIO_Port, &gpio);
+
+	__HAL_RCC_GPIOE_CLK_ENABLE();
+	POWER_GPIO_Port->BSRR = (1u << (CHARGER_ENABLE_PIN + 16u))
+			| (1u << (CAP_PULSE_PIN + 16u));
+	gpio.Pin = (1u << CHARGER_ENABLE_PIN) | (1u << CAP_PULSE_PIN);
+	gpio.Mode = GPIO_MODE_OUTPUT_PP;
+	HAL_GPIO_Init(POWER_GPIO_Port, &gpio);
+}
+
+/* CubeMX only knows channel 1 of TIM1; channel 2 is set up alike. */
+static bool init_charger_pwm(void)
+{
+	GPIO_InitTypeDef gpio = { 0 };
+	TIM_OC_InitTypeDef channel = { 0 };
+
+	channel.OCMode = TIM_OCMODE_PWM1;
+	channel.Pulse = 0;
+	channel.OCPolarity = TIM_OCPOLARITY_HIGH;
+	channel.OCNPolarity = TIM_OCNPOLARITY_HIGH;
+	channel.OCIdleState = TIM_OCIDLESTATE_RESET;
+	channel.OCNIdleState = TIM_OCNIDLESTATE_RESET;
+	if (HAL_TIM_PWM_ConfigChannel(&htim1, &channel, CHARGER_CHANNEL) != HAL_OK
+			|| HAL_TIM_PWM_Start(&htim1, CHARGER_CHANNEL) != HAL_OK) {
+		return false;
+	}
+
+	gpio.Pin = 1u << CHARGER_PWM_PIN;
+	gpio.Mode = GPIO_MODE_AF_PP;
+	gpio.Pull = GPIO_NOPULL;
+	gpio.Speed = GPIO_SPEED_FREQ_LOW;
+	gpio.Alternate = GPIO_AF1_TIM1;
+	HAL_GPIO_Init(POWER_GPIO_Port, &gpio);
+	return true;
 }
 
 /* Registers, because the IWDG driver of the ST HAL is not in this project. */
@@ -130,8 +181,9 @@ hal_status_t hal_init(void)
 	/* PWM runs all the time and "off" is duty 0. Stopping the timer would
 	 * leave the pin floating and the current sink undefined. */
 	__HAL_TIM_SET_COMPARE(&htim1, LOAD_CHANNEL, 0);
-	if (HAL_TIM_PWM_Start(&htim1, LOAD_CHANNEL) != HAL_OK) {
-		hal_load_emergency_off();
+	if (HAL_TIM_PWM_Start(&htim1, LOAD_CHANNEL) != HAL_OK
+			|| !init_charger_pwm()) {
+		hal_emergency_off();
 		return HAL_STATUS_ERROR;
 	}
 
@@ -188,6 +240,7 @@ hal_status_t hal_adc_read(hal_adc_channel_t channel, uint16_t *raw)
 	static const uint32_t channels[HAL_ADC_COUNT] = {
 		[HAL_ADC_BATTERY] = ADC_CHANNEL_4,
 		[HAL_ADC_CAP] = ADC_CHANNEL_11,
+		[HAL_ADC_TEMPERATURE] = ADC_CHANNEL_12,
 	};
 	ADC_ChannelConfTypeDef config = { 0 };
 	HAL_StatusTypeDef status;
@@ -215,31 +268,57 @@ hal_status_t hal_adc_read(hal_adc_channel_t channel, uint16_t *raw)
 	return (status == HAL_TIMEOUT) ? HAL_STATUS_TIMEOUT : HAL_STATUS_ERROR;
 }
 
-/* ---- electronic load ----------------------------------------------------- */
+/* ---- electronic load and charger ----------------------------------------- */
 
-hal_status_t hal_load_set_duty(uint16_t duty)
+static hal_status_t set_duty(uint32_t channel, uint16_t duty)
 {
 	if (duty > HAL_LOAD_DUTY_MAX) {
 		duty = HAL_LOAD_DUTY_MAX;
 	}
-	__HAL_TIM_SET_COMPARE(&htim1, LOAD_CHANNEL, duty);
+	__HAL_TIM_SET_COMPARE(&htim1, channel, duty);
 
 	/* The timer must be running and driving its output. */
-	if ((htim1.Instance->CR1 & TIM_CR1_CEN) == 0u
+	if (s_emergency || (htim1.Instance->CR1 & TIM_CR1_CEN) == 0u
 			|| (htim1.Instance->BDTR & TIM_BDTR_MOE) == 0u) {
 		return HAL_STATUS_ERROR;
 	}
 	return HAL_STATUS_OK;
 }
 
-/* Take the pin away from the timer and drive it low. Registers only, so that
- * it works in a fault handler. Only a reset gives the pin back. */
-void hal_load_emergency_off(void)
+hal_status_t hal_load_set_duty(uint16_t duty)
 {
+	return set_duty(LOAD_CHANNEL, duty);
+}
+
+hal_status_t hal_charger_set_duty(uint16_t duty)
+{
+	hal_status_t status;
+
+	if (duty == 0u) {
+		POWER_GPIO_Port->BSRR = 1u << (CHARGER_ENABLE_PIN + 16u);
+	}
+	status = set_duty(CHARGER_CHANNEL, duty);
+	if (duty > 0u && status == HAL_STATUS_OK) {
+		POWER_GPIO_Port->BSRR = 1u << CHARGER_ENABLE_PIN;
+	}
+	return status;
+}
+
+/* Take the pins away from the timer and drive them low. Registers only, so that
+ * it works in a fault handler. Only a reset gives the pins back. */
+void hal_emergency_off(void)
+{
+	s_emergency = true;
 	RCC->AHB1ENR |= RCC_AHB1ENR_GPIOEEN;
 	(void)RCC->AHB1ENR; /* wait until the clock is on */
-	PWM_BAT_REF_GPIO_Port->BSRR = (uint32_t)PWM_BAT_REF_Pin << 16u;
-	set_pin_mode(PWM_BAT_REF_GPIO_Port, 9u, PIN_MODE_OUTPUT);
+	POWER_GPIO_Port->BSRR = (1u << (LOAD_PWM_PIN + 16u))
+			| (1u << (CHARGER_PWM_PIN + 16u))
+			| (1u << (CHARGER_ENABLE_PIN + 16u))
+			| (1u << (CAP_PULSE_PIN + 16u));
+	set_pin_mode(POWER_GPIO_Port, CHARGER_ENABLE_PIN, PIN_MODE_OUTPUT);
+	set_pin_mode(POWER_GPIO_Port, LOAD_PWM_PIN, PIN_MODE_OUTPUT);
+	set_pin_mode(POWER_GPIO_Port, CHARGER_PWM_PIN, PIN_MODE_OUTPUT);
+	set_pin_mode(POWER_GPIO_Port, CAP_PULSE_PIN, PIN_MODE_OUTPUT);
 }
 
 /* ---- display bus --------------------------------------------------------- */
@@ -396,6 +475,7 @@ hal_status_t hal_cap_drive(hal_cap_drive_t drive)
 
 	set_pin_mode(port, CAP_LOW_PIN, PIN_MODE_ANALOG);
 	set_pin_mode(port, CAP_HIGH_PIN, PIN_MODE_ANALOG);
+	POWER_GPIO_Port->BSRR = 1u << (CAP_PULSE_PIN + 16u);
 
 	switch (drive) {
 	case HAL_CAP_OFF:
@@ -411,6 +491,9 @@ hal_status_t hal_cap_drive(hal_cap_drive_t drive)
 	case HAL_CAP_CHARGE_HIGH:
 		port->BSRR = 1u << CAP_HIGH_PIN;
 		set_pin_mode(port, CAP_HIGH_PIN, PIN_MODE_OUTPUT);
+		break;
+	case HAL_CAP_PULSE:
+		POWER_GPIO_Port->BSRR = 1u << CAP_PULSE_PIN;
 		break;
 	default:
 		return HAL_STATUS_UNSUPPORTED;

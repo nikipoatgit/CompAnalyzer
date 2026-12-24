@@ -9,16 +9,19 @@
 #include "app_config.h"
 #include "bat.h"
 #include "cap.h"
+#include "chg.h"
 #include "freq.h"
 #include "home.h"
 #include "ind.h"
+#include "utility.h"
 
 static const screen_t *const s_screens[SCR_COUNT] = {
 	[SCR_HOME] = &home_screen,
 	[SCR_BAT] = &bat_menu_screen,
-	[SCR_BAT_CHARGE] = &bat_charge_screen,
 	[SCR_BAT_SETUP] = &bat_setup_screen,
 	[SCR_BAT_RUN] = &bat_run_screen,
+	[SCR_CHG_SETUP] = &chg_setup_screen,
+	[SCR_CHG_RUN] = &chg_run_screen,
 	[SCR_CAP] = &cap_screen,
 	[SCR_IND] = &ind_screen,
 	[SCR_FREQ] = &freq_screen,
@@ -116,6 +119,43 @@ void ui_draw_item(const char *label, bool selected, bool editing)
 {
 	lcd_write_string(label);
 	lcd_write_char((selected && (!editing || s_blink_on)) ? '<' : ' ');
+}
+
+void ui_write_number(uint32_t value, uint8_t int_digits, uint8_t decimals)
+{
+	char text[UTIL_FORMAT_SIZE];
+
+	util_format_fixed(text, value, int_digits, decimals);
+	lcd_write_string(text);
+}
+
+void ui_draw_setting(uint32_t value, uint8_t int_digits, uint8_t decimals,
+		bool selected, bool editing)
+{
+	char text[UTIL_FORMAT_SIZE];
+
+	util_format_fixed(text, value, int_digits, decimals);
+	ui_draw_item(text, selected, editing);
+}
+
+void ui_edit_value(uint16_t *value, const btn_event_t *event, uint16_t min,
+		uint16_t max)
+{
+	int32_t step = 1;
+	int32_t result;
+
+	if (event->held_ms >= 6000u) {
+		step = 100;
+	} else if (event->held_ms >= 3000u) {
+		step = 10;
+	}
+	result = (int32_t)*value + ui_direction(event) * step;
+	if (result < (int32_t)min) {
+		result = min;
+	} else if (result > (int32_t)max) {
+		result = max;
+	}
+	*value = (uint16_t)result;
 }
 
 void ui_draw_rows(const char *row0, const char *row1)

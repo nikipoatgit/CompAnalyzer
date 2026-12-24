@@ -1,18 +1,18 @@
 /*
- * bat.c - battery screens: menu, voltage monitor, discharge setup and test
+ * bat.c - battery screens: menu, discharge setup and test
  *
  *  Created on: Feb 9, 2026
  *      Author: nikhi
  */
 #include "bat.h"
 #include "app_config.h"
+#include "battery.h"
 #include "discharge.h"
-#include "utility.h"
 
 /* ---- shared -------------------------------------------------------------- */
 
 static discharge_config_t s_config;
-static uint16_t s_vbat_cv;
+static uint32_t s_vbat_mv;
 static bool s_vbat_valid;
 static uint32_t s_vbat_tick;
 
@@ -28,36 +28,48 @@ void bat_init(void)
 	};
 }
 
-static void vbat_enter(uint32_t now)
+void bat_vbat_enter(uint32_t now)
 {
 	s_vbat_tick = now;
-	s_vbat_valid = discharge_read_voltage(&s_vbat_cv);
+	s_vbat_valid = battery_read_mv(&s_vbat_mv);
 }
 
-static void vbat_tick(uint32_t now)
+void bat_vbat_tick(uint32_t now)
 {
 	if (now - s_vbat_tick >= BAT_SAMPLE_PERIOD_MS) {
-		vbat_enter(now);
+		bat_vbat_enter(now);
 	}
 }
 
-static void write_number(uint32_t value, uint8_t int_digits, uint8_t decimals)
-{
-	char text[UTIL_FORMAT_SIZE];
-
-	util_format_fixed(text, value, int_digits, decimals);
-	lcd_write_string(text);
-}
-
-static void draw_vbat(void)
+void bat_draw_vbat(void)
 {
 	lcd_write_string("VBAT:");
 	if (s_vbat_valid) {
-		write_number(s_vbat_cv, 2, 2);
+		ui_write_number((s_vbat_mv + 5u) / 10u, 2, 2);
 		lcd_write_char('V');
 	} else {
 		lcd_write_string("ERROR");
 	}
+}
+
+/* mAh:01234  12:34 / V:03.71 CV:03.00 */
+void bat_draw_progress(uint32_t mah, uint32_t elapsed_ms, uint32_t v_cv,
+		uint32_t limit_cv)
+{
+	uint32_t minutes = elapsed_ms / 60000u;
+
+	lcd_write_string("mAh:");
+	ui_write_number(mah, 5, 0);
+	lcd_set_cursor(0, 11);
+	ui_write_number(minutes / 60u, 2, 0);
+	lcd_write_char(':');
+	ui_write_number(minutes % 60u, 2, 0);
+	lcd_set_cursor(1, 0);
+	lcd_write_string("V:");
+	ui_write_number(v_cv, 2, 2);
+	lcd_set_cursor(1, 8);
+	lcd_write_string("CV:");
+	ui_write_number(limit_cv, 2, 2);
 }
 
 /* ---- menu ---------------------------------------------------------------- */
@@ -71,7 +83,7 @@ static void menu_event(const btn_event_t *event, uint32_t now)
 	if (ui_is_back(event)) {
 		ui_goto(SCR_HOME, now);
 	} else if (ui_is_ok(event)) {
-		ui_goto(s_menu_cursor == MENU_CHARGE ? SCR_BAT_CHARGE : SCR_BAT_SETUP,
+		ui_goto(s_menu_cursor == MENU_CHARGE ? SCR_CHG_SETUP : SCR_BAT_SETUP,
 				now);
 	} else {
 		s_menu_cursor = ui_cycle(s_menu_cursor, MENU_COUNT,
@@ -92,30 +104,6 @@ const screen_t bat_menu_screen = {
 	.draw = menu_draw,
 };
 
-/* ---- charging: voltage monitor only -------------------------------------- */
-
-/* The board has no charger circuit that the firmware could control, so this
- * screen never switches anything on. */
-static void charge_event(const btn_event_t *event, uint32_t now)
-{
-	if (ui_is_back(event)) {
-		ui_goto(SCR_BAT, now);
-	}
-}
-
-static void charge_draw(void)
-{
-	ui_draw_rows("NO CHARGER HW", "");
-	draw_vbat();
-}
-
-const screen_t bat_charge_screen = {
-	.enter = vbat_enter,
-	.event = charge_event,
-	.tick = vbat_tick,
-	.draw = charge_draw,
-};
-
 /* ---- discharge setup ----------------------------------------------------- */
 
 enum {
@@ -131,40 +119,14 @@ static bool s_editing;
 static void setup_enter(uint32_t now)
 {
 	s_editing = false;
-	vbat_enter(now);
-}
-
-/* Step grows while the button is held, to cover 5 digits in seconds. */
-static uint16_t edit_step(uint32_t held_ms)
-{
-	if (held_ms < 3000u) {
-		return 1;
-	}
-	return (held_ms < 6000u) ? 10 : 100;
-}
-
-/* Change *value and stop at the limits instead of wrapping around. */
-static void edit_value(uint16_t *value, int8_t direction, uint16_t step,
-		uint16_t min, uint16_t max)
-{
-	int32_t result = (int32_t)*value + (int32_t)direction * step;
-
-	if (result < (int32_t)min) {
-		result = min;
-	} else if (result > (int32_t)max) {
-		result = max;
-	}
-	*value = (uint16_t)result;
+	bat_vbat_enter(now);
 }
 
 static void edit_selected(const btn_event_t *event)
 {
-	int8_t direction = ui_direction(event);
-	uint16_t step = edit_step(event->held_ms);
-
 	switch (s_set_cursor) {
 	case SET_CUTOFF:
-		edit_value(&s_config.cutoff_cv, direction, step, BAT_CUTOFF_MIN_CV,
+		ui_edit_value(&s_config.cutoff_cv, event, BAT_CUTOFF_MIN_CV,
 				BAT_CUTOFF_MAX_CV);
 		break;
 	case SET_MODE:
@@ -175,16 +137,16 @@ static void edit_selected(const btn_event_t *event)
 		break;
 	case SET_LEVEL:
 		if (s_config.mode == DISCHARGE_CC) {
-			edit_value(&s_config.i_set_ma, direction, step, 1, BAT_I_MAX_MA);
+			ui_edit_value(&s_config.i_set_ma, event, 1, BAT_I_MAX_MA);
 		} else {
-			edit_value(&s_config.p_set_mw, direction, step, 1, BAT_P_MAX_MW);
+			ui_edit_value(&s_config.p_set_mw, event, 1, BAT_P_MAX_MW);
 		}
 		break;
 	case SET_K:
-		edit_value(&s_config.k, direction, step, 1, 9999);
+		ui_edit_value(&s_config.k, event, 1, 9999);
 		break;
 	case SET_C:
-		edit_value(&s_config.c, direction, step, 0, HAL_LOAD_DUTY_MAX);
+		ui_edit_value(&s_config.c, event, 0, HAL_LOAD_DUTY_MAX);
 		break;
 	default:
 		break;
@@ -214,22 +176,14 @@ static void setup_event(const btn_event_t *event, uint32_t now)
 	}
 }
 
-static void draw_setting(uint8_t item, uint32_t value, uint8_t int_digits,
-		uint8_t decimals)
-{
-	char text[UTIL_FORMAT_SIZE];
-
-	util_format_fixed(text, value, int_digits, decimals);
-	ui_draw_item(text, s_set_cursor == item, s_editing);
-}
-
 static void setup_draw(void)
 {
 	if (s_set_cursor < SET_FIRST_OF_PAGE_1) {
-		draw_vbat();
+		bat_draw_vbat();
 		lcd_set_cursor(1, 0);
 		lcd_write_string("CV:");
-		draw_setting(SET_CUTOFF, s_config.cutoff_cv, 2, 2);
+		ui_draw_setting(s_config.cutoff_cv, 2, 2,
+				s_set_cursor == SET_CUTOFF, s_editing);
 		lcd_set_cursor(1, 11);
 		lcd_write_string("M:");
 		ui_draw_item(s_config.mode == DISCHARGE_CC ? "CC" : "CP",
@@ -237,23 +191,27 @@ static void setup_draw(void)
 	} else {
 		if (s_config.mode == DISCHARGE_CC) {
 			lcd_write_string("I(mA): ");
-			draw_setting(SET_LEVEL, s_config.i_set_ma, 5, 0);
+			ui_draw_setting(s_config.i_set_ma, 5, 0,
+				s_set_cursor == SET_LEVEL, s_editing);
 		} else {
 			lcd_write_string("P(mW): ");
-			draw_setting(SET_LEVEL, s_config.p_set_mw, 5, 0);
+			ui_draw_setting(s_config.p_set_mw, 5, 0,
+				s_set_cursor == SET_LEVEL, s_editing);
 		}
 		lcd_set_cursor(1, 0);
 		lcd_write_string("K:");
-		draw_setting(SET_K, s_config.k, 1, 3);
+		ui_draw_setting(s_config.k, 1, 3,
+				s_set_cursor == SET_K, s_editing);
 		lcd_write_string("C:");
-		draw_setting(SET_C, s_config.c, 5, 0);
+		ui_draw_setting(s_config.c, 5, 0,
+				s_set_cursor == SET_C, s_editing);
 	}
 }
 
 const screen_t bat_setup_screen = {
 	.enter = setup_enter,
 	.event = setup_event,
-	.tick = vbat_tick,
+	.tick = bat_vbat_tick,
 	.draw = setup_draw,
 };
 
@@ -314,41 +272,23 @@ static const char *state_text(discharge_state_t state)
 	case DISCHARGE_REFUSED_CONFIG: return "CHECK I, K, C";
 	case DISCHARGE_FAULT_ADC:      return "ADC ERROR";
 	case DISCHARGE_FAULT_LOAD:     return "LOAD ERROR";
+	case DISCHARGE_FAULT_HOT:      return "BATTERY HOT";
 	case DISCHARGE_IDLE:
 	default:                       return "IDLE";
 	}
-}
-
-/* mAh:01234  12:34 / V:03.71 CV:03.00 */
-static void run_draw_page0(const discharge_status_t *status)
-{
-	uint32_t minutes = status->elapsed_ms / 60000u;
-
-	lcd_write_string("mAh:");
-	write_number(status->mah, 5, 0);
-	lcd_set_cursor(0, 11);
-	write_number(minutes / 60u, 2, 0);
-	lcd_write_char(':');
-	write_number(minutes % 60u, 2, 0);
-	lcd_set_cursor(1, 0);
-	lcd_write_string("V:");
-	write_number(status->v_cv, 2, 2);
-	lcd_set_cursor(1, 8);
-	lcd_write_string("CV:");
-	write_number(s_config.cutoff_cv, 2, 2);
 }
 
 /* I:00500mA    RUN / mWh:000123 */
 static void run_draw_page1(const discharge_status_t *status)
 {
 	lcd_write_string("I:");
-	write_number(status->i_ma, 5, 0);
+	ui_write_number(status->i_ma, 5, 0);
 	lcd_write_string("mA");
 	lcd_set_cursor(0, 13);
 	lcd_write_string(state_text(status->state));
 	lcd_set_cursor(1, 0);
 	lcd_write_string("mWh:");
-	write_number(status->mwh, 6, 0);
+	ui_write_number(status->mwh, 6, 0);
 }
 
 static void run_draw(void)
@@ -358,7 +298,8 @@ static void run_draw(void)
 	if (status->state != DISCHARGE_RUNNING && !run_has_result()) {
 		ui_draw_rows("TEST STOPPED", state_text(status->state));
 	} else if (s_page == 0) {
-		run_draw_page0(status);
+		bat_draw_progress(status->mah, status->elapsed_ms, status->v_cv,
+				s_config.cutoff_cv);
 	} else {
 		run_draw_page1(status);
 	}

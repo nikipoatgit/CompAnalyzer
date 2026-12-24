@@ -43,7 +43,7 @@ void app_tick(void)
 		ui_tick(now);
 	} else {
 		/* Without working hardware no instrument may be started. */
-		hal_load_emergency_off();
+		hal_emergency_off();
 		lcd_clear();
 		ui_draw_rows("HARDWARE ERROR", "RESTART DEVICE");
 	}

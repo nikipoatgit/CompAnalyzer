@@ -379,7 +379,7 @@ void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
 	/* Never leave the load on. If the watchdog runs already, it resets us. */
-	hal_load_emergency_off();
+	hal_emergency_off();
 	__disable_irq();
 	while (1) {
 	}
