@@ -1,73 +1,43 @@
-#ifndef LIQUIDCRYSTAL_H
-#define LIQUIDCRYSTAL_H
+/*
+ * liquidcrystal_i2c.h - 16x2 HD44780 character LCD behind a PCF8574
+ *
+ * Drawing goes to a RAM frame buffer and returns at once. lcd_update(), called
+ * from the main loop, sends only the characters that changed, a few per call.
+ * So a screen can simply be cleared and redrawn completely each time: there is
+ * no flicker, no stale character and no long bus traffic.
+ *
+ * PCF8574 pins: P0 RS, P1 RW, P2 EN, P3 backlight, P4..P7 D4..D7.
+ * Portable: only needs hal_i2c_write() and hal_delay_ms().
+ */
+#ifndef LIQUIDCRYSTAL_I2C_H_
+#define LIQUIDCRYSTAL_I2C_H_
 
-#include "stm32f4xx_hal.h"
+#include <stdbool.h>
 #include <stdint.h>
 
-#define LIQUIDCRYSTAL_I2C_ADDR 0x20  // Common PCF8574 I2C LCD address (verify yours)
+#define LCD_ROWS 2u
+#define LCD_COLS 16u
+#define LCD_RETRY_MS 1000u /* between attempts to find a missing display */
 
-/*
-PCF8574 Pin Mapping to HD44780 LCD:
-P0 -> RS  (Register Select)
-P1 -> RW  (Read/Write - typically tied to GND via PCF8574)
-P2 -> EN  (Enable)
-P3 -> Backlight control
-P4 -> D4
-P5 -> D5
-P6 -> D6
-P7 -> D7
-*/
+/* Power-up initialisation. If no display answers, lcd_update() keeps trying in
+ * the background, so the result may be ignored. */
+bool lcd_init(uint8_t i2c_addr);
+bool lcd_is_online(void);
 
-// Bit definitions for PCF8574
-#define LCD_RS    0x01  // P0 - Register Select (0=Command, 1=Data)
-#define LCD_RW    0x02  // P1 - Read/Write (0=Write, 1=Read)
-#define LCD_EN    0x04  // P2 - Enable
-#define LCD_BL    0x08  // P3 - Backlight (1=ON, 0=OFF)
+/* ---- drawing: RAM only ---- */
+void lcd_clear(void);
+void lcd_set_cursor(uint8_t row, uint8_t col);
+/* Text running past the end of the row is cut off, it never wraps. */
+void lcd_write_char(char ch);
+void lcd_write_string(const char *str);
 
-// LCD Commands
-#define LCD_CLEARDISPLAY   0x01
-#define LCD_RETURNHOME     0x02
-#define LCD_ENTRYMODESET   0x04
-#define LCD_DISPLAYCONTROL 0x08
-#define LCD_CURSORSHIFT    0x10
-#define LCD_FUNCTIONSET    0x20
-#define LCD_SETCGRAMADDR   0x40
-#define LCD_SETDDRAMADDR   0x80
+/* ---- bus access ---- */
+/* Send up to LCD_CHARS_PER_UPDATE changed characters (about 3 ms at 100 kHz).*/
+#define LCD_CHARS_PER_UPDATE 4u
+void lcd_update(uint32_t now);
+/* Re-synchronise the 4-bit interface and resend everything. Repairs a display
+ * garbled by electrical noise. Blocks for about 10 ms, does not flicker. */
+void lcd_resync(void);
+void lcd_set_backlight(bool on);
 
-// Flags for display entry mode
-#define LCD_ENTRYRIGHT          0x00
-#define LCD_ENTRYLEFT           0x02
-#define LCD_ENTRYSHIFTINCREMENT 0x01
-#define LCD_ENTRYSHIFTDECREMENT 0x00
-
-// Flags for display on/off control
-#define LCD_DISPLAYON  0x04
-#define LCD_DISPLAYOFF 0x00
-#define LCD_CURSORON   0x02
-#define LCD_CURSOROFF  0x00
-#define LCD_BLINKON    0x01
-#define LCD_BLINKOFF   0x00
-
-// Flags for function set
-#define LCD_8BITMODE 0x10
-#define LCD_4BITMODE 0x00
-#define LCD_2LINE    0x08
-#define LCD_1LINE    0x00
-#define LCD_5x10DOTS 0x04
-#define LCD_5x8DOTS  0x00
-
-// Function prototypes
-void lcdInit(I2C_HandleTypeDef *hi2c);
-void clearDisplay(void);
-void returnHome(void);
-void cursorBlinkingEnable(void);
-void cursorBlinkingDisable(void);
-void displayOn(void);
-void displayOff(void);
-void setCursor(uint8_t row, uint8_t col);
-void writeChar(uint8_t lcdchar);
-void writeString(const char *str);
-void backlightOn(void);
-void backlightOff(void);
-
-#endif
+#endif /* LIQUIDCRYSTAL_I2C_H_ */

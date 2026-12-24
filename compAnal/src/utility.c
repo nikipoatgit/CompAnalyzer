@@ -1,133 +1,76 @@
 /*
- * utility.c
+ * utility.c - number formatting without printf
  *
  *  Created on: Mar 7, 2026
  *      Author: nikhi
  */
-
 #include "utility.h"
 
+static uint32_t power_of_ten(uint8_t exponent)
+{
+	uint32_t result = 1;
 
-/*
-@brief convert decimal number into a string eg 6767 -> 67.67
-@params uint16_t value , amy digit after 4th place is discarded 
-@params char *string , puts 5 char is above accordang to the number of digits
-@return void
-*/
- void convertDecimalToString(uint16_t value, char *string) {
-	string[5] = '\0';
-	string[4] = (value % 10) + '0';
-	value = value / 10;
-	string[3] = (value % 10) + '0';
-	value = value / 10;
-	string[2] = '.';
-	string[1] = (value % 10) + '0';
-	value = value / 10;
-	string[0] = (value % 10) + '0';
-}
-
-
-/*
-@brief convert decimal number into a string eg 67674 -> 67674
-@params uint16_t value , amy digit after 5th place is discarded 
-@params char *string , puts 5 char is above accordang to the number of digits
-@return void
-*/
- void convertIntegerToString(uint16_t value, char *string) {
-	string[5] = '\0';
-	string[4] = (value % 10) + '0';
-	value = value / 10;
-	string[3] = (value % 10) + '0';
-	value = value / 10;
-	string[2] = (value % 10) + '0';
-	value = value / 10;
-	string[1] = (value % 10) + '0';
-	value = value / 10;
-	string[0] = (value % 10) + '0';
-}
-
-/*
-@brief convert decimal number into a string eg 7674 -> .7674
-@params uint16_t value , amy digit after 4th place is discarded 
-@params char *string , puts 5 char is above accordang to the number of digits
-@return void
-*/
- void convertFloatToString(uint16_t value, char *string) {
-	string[5] = '\0';
-	string[4] = (value % 10) + '0';
-	value = value / 10;
-	string[3] = (value % 10) + '0';
-	value = value / 10;
-	string[2] = (value % 10) + '0';
-	value = value / 10;
-	string[1] = (value % 10) + '0';
-	string[0] = '.';
-}
-
-
- /*
- @brief convert decimal number into a string eg 7674 -> 7.674
- @params uint16_t value , amy digit after 4th place is discarded
- @params char *string , puts 5 char is above accordang to the number of digits
- @return void
- */
- void convertFloatToString1(uint16_t value, char *string) {
- 	string[5] = '\0';
- 	string[4] = (value % 10) + '0';
- 	value = value / 10;
- 	string[3] = (value % 10) + '0';
- 	value = value / 10;
- 	string[2] = (value % 10) + '0';
- 	string[1] = '.';
- 	value = value / 10;
- 	string[0] = (value % 10) + '0';
-
- }
-
-/*
-@brief convert decimal number into a string eg TODO
-@params uint16_t value , any digit after 4th place is discarded 
-@params char *string , puts 5 char is above accordang to the number of digits
-@return void
-*/
- void convertTimeToString(uint16_t value, char *string) {
-	string[5] = '\0';
-	string[4] = (value % 10) + '0';
-	value = value / 10;
-	string[3] = (value % 10) + '0';
-	value = value / 10;
-	string[2] = (value % 10) + '0';
-	value = value / 10;
-	string[1] = (value % 10) + '0';
-	string[0] = '.';
-}
-
-/*
-
-@brief convert decimal number into a string eg 1262 -> 12.62
-@params char * Volatge  
-*/
- void getStringVBatAdcValue(char *Voltage) {
-	uint32_t adcValue = 0x00;
-	if (HAL_ADC_Start(&hadc1) == HAL_OK) {
-		HAL_ADC_PollForConversion(&hadc1, HAL_MAX_DELAY);
-		adcValue = HAL_ADC_GetValue(&hadc1);
-		HAL_ADC_Stop(&hadc1);
+	while (exponent-- > 0) {
+		result *= 10u;
 	}
-	uint16_t vBat = (adcValue * ADCSCALERMULT) / ADCSCALERDIV;
-	convertDecimalToString(vBat, Voltage);
+	return result;
 }
 
-/*
-@brief returns bat voltage in this format 1226  == 12.26v
-@params void
-*/
- uint16_t getVbatAdcValue() {
-	uint32_t adcValue = 0x00;
-	if (HAL_ADC_Start(&hadc1) == HAL_OK) {
-		HAL_ADC_PollForConversion(&hadc1, HAL_MAX_DELAY);
-		adcValue = HAL_ADC_GetValue(&hadc1);
-		HAL_ADC_Stop(&hadc1);
+void util_format_fixed(char *out, uint32_t value, uint8_t int_digits,
+		uint8_t decimals)
+{
+	uint8_t digits = (uint8_t)(int_digits + decimals);
+	uint8_t length = (uint8_t)(digits + (decimals > 0 ? 1 : 0));
+
+	/* 10^10 does not fit in 32 bits, but neither does such a value. */
+	if (digits < 10 && value >= power_of_ten(digits)) {
+		value = power_of_ten(digits) - 1u;
 	}
-	return  (adcValue * ADCSCALERMULT) / ADCSCALERDIV;
+
+	out[length] = '\0';
+	for (uint8_t pos = length; pos-- > 0;) {
+		if (decimals > 0 && pos == int_digits) {
+			out[pos] = '.';
+		} else {
+			out[pos] = (char)('0' + value % 10u);
+			value /= 10u;
+		}
+	}
+}
+
+void util_blank_leading_zeros(char *text)
+{
+	while (text[0] == '0' && text[1] >= '0' && text[1] <= '9') {
+		*text++ = ' ';
+	}
+}
+
+void util_format_si(char *out, float value, const char *prefixes)
+{
+	uint8_t int_digits = 2;
+	uint8_t decimals = 3;
+	float scale = 1000.0f;
+
+	if (!(value > 0.0f)) { /* also catches NaN */
+		value = 0.0f;
+	}
+	/* The limits sit half a digit low so that rounding cannot overflow. */
+	while (value >= 999.995f && prefixes[1] != '\0') {
+		value /= 1000.0f;
+		prefixes++;
+	}
+	if (value >= 99.9995f) {
+		int_digits = 3;
+		decimals = 2;
+		scale = 100.0f;
+	}
+	if (value > 999.99f) { /* beyond the last prefix */
+		value = 999.99f;
+	}
+
+	util_format_fixed(out, (uint32_t)(value * scale + 0.5f), int_digits,
+			decimals);
+	util_blank_leading_zeros(out);
+	out[6] = *prefixes;
+	out[7] = '\0';
 }

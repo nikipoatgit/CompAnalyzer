@@ -21,8 +21,8 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-#include "ui.h"
-#include "liquidcrystal_i2c.h"
+#include "app.h"
+#include "hal.h"
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -48,7 +48,6 @@ I2C_HandleTypeDef hi2c1;
 TIM_HandleTypeDef htim1;
 
 /* USER CODE BEGIN PV */
-TIM_HandleTypeDef * PointerToTimerStruct = &htim1;
 /* USER CODE END PV */
 
 /* Private function prototypes -----------------------------------------------*/
@@ -75,9 +74,6 @@ int main(void)
 
   /* USER CODE BEGIN 1 */
 
-	// test code windows push
-	// got u this is mac here
-
   /* USER CODE END 1 */
 
   /* MCU Configuration--------------------------------------------------------*/
@@ -101,8 +97,7 @@ int main(void)
   MX_ADC1_Init();
   MX_TIM1_Init();
   /* USER CODE BEGIN 2 */
-	lcdInit(&hi2c1);
-	initUi();
+	app_init();
   /* USER CODE END 2 */
 
   /* Infinite loop */
@@ -111,7 +106,7 @@ int main(void)
     /* USER CODE END WHILE */
 
     /* USER CODE BEGIN 3 */
-		UiTick();
+		app_tick();
 	}
   /* USER CODE END 3 */
 }
@@ -338,7 +333,7 @@ static void MX_GPIO_Init(void)
   /*Configure GPIO pins : PLUS_Pin MINUS_Pin OK_Pin BACK_Pin */
   GPIO_InitStruct.Pin = PLUS_Pin|MINUS_Pin|OK_Pin|BACK_Pin;
   GPIO_InitStruct.Mode = GPIO_MODE_IT_FALLING;
-  GPIO_InitStruct.Pull = GPIO_NOPULL;
+  GPIO_InitStruct.Pull = GPIO_PULLUP;
   HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /*Configure GPIO pin : BOOT1_Pin */
@@ -383,7 +378,8 @@ static void MX_GPIO_Init(void)
 void Error_Handler(void)
 {
   /* USER CODE BEGIN Error_Handler_Debug */
-	/* User can add his own implementation to report the HAL error return state */
+	/* Never leave the load on. If the watchdog runs already, it resets us. */
+	hal_load_emergency_off();
 	__disable_irq();
 	while (1) {
 	}

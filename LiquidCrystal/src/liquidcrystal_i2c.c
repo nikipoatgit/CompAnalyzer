@@ -1,192 +1,210 @@
+/*
+ * liquidcrystal_i2c.c - 16x2 HD44780 character LCD behind a PCF8574
+ */
 #include "liquidcrystal_i2c.h"
 
-// Private variables
-static I2C_HandleTypeDef *lcd_i2c;
-static uint8_t backlight_state = LCD_BL;  // Backlight ON by default
+#include <string.h>
+#include "hal.h"
 
-// Private function to send byte to PCF8574
-static void lcd_i2c_write(uint8_t data) {
-	HAL_I2C_Master_Transmit(lcd_i2c, LIQUIDCRYSTAL_I2C_ADDR << 1, &data, 1,
-			100);
-}
+/* PCF8574 output bits */
+#define PIN_RS 0x01u /* 0 = command, 1 = data */
+#define PIN_EN 0x04u /* data is latched on the falling edge */
+#define PIN_BL 0x08u
 
-// Send enable pulse
-static void lcd_pulse_enable(uint8_t data) {
-	lcd_i2c_write(data | LCD_EN | backlight_state);
-	HAL_Delay(1);  // Enable pulse must be >450ns
-	lcd_i2c_write(data & ~LCD_EN | backlight_state);
-	HAL_Delay(1);  // Commands need >37us to settle
-}
+/* HD44780 commands */
+#define CMD_CLEAR 0x01u
+#define CMD_ENTRY_INCREMENT 0x06u
+#define CMD_DISPLAY_ON 0x0Cu /* cursor and blink off */
+#define CMD_FUNCTION_4BIT_2LINE 0x28u
+#define CMD_SET_DDRAM 0x80u
 
-// Send 4 bits to LCD
-static void lcd_write_4bits(uint8_t value) {
-	uint8_t data = (value & 0xF0) | backlight_state;
-	lcd_pulse_enable(data);
-}
+/* Each nibble takes three bus bytes (set up, EN high, EN low), so a full LCD
+ * byte is six. At the 100 kHz of a PCF8574 one bus byte lasts 90 us, which
+ * already exceeds the 37 us execution time: no extra delay is needed. */
+#define BUS_BYTES_PER_LCD_BYTE 6u
 
-// Send byte in 4-bit mode (send high nibble, then low nibble)
-static void lcd_send_byte(uint8_t value, uint8_t mode) {
-	uint8_t high_nibble = value & 0xF0;
-	uint8_t low_nibble = (value << 4) & 0xF0;
+static uint8_t s_addr;
+static uint8_t s_backlight = PIN_BL;
+static bool s_online;
+static uint32_t s_retry_tick;
 
-	// Send high nibble
-	lcd_pulse_enable(high_nibble | mode | backlight_state);
+static char s_frame[LCD_ROWS][LCD_COLS]; /* what should be visible */
+static char s_shown[LCD_ROWS][LCD_COLS]; /* what the display holds, 0 = unknown */
+static uint8_t s_row;
+static uint8_t s_col;
 
-	// Send low nibble
-	lcd_pulse_enable(low_nibble | mode | backlight_state);
-}
-
-// Send command to LCD
-static void lcd_command(uint8_t cmd) {
-	lcd_send_byte(cmd, 0);  // RS = 0 for command
-}
-
-// Send data to LCD
-static void lcd_data(uint8_t data) {
-	lcd_send_byte(data, LCD_RS);  // RS = 1 for data
-}
-
-/**
- * @brief Initialize LCD in 4-bit mode
- * @param hi2c Pointer to I2C handle
- */
-void lcdInit(I2C_HandleTypeDef *hi2c) {
-	lcd_i2c = hi2c;
-
-	// Wait for LCD to power up
-	HAL_Delay(50);
-
-	// Start in 8-bit mode
-	lcd_write_4bits(0x30);
-	HAL_Delay(5);
-
-	lcd_write_4bits(0x30);
-	HAL_Delay(1);
-
-	lcd_write_4bits(0x30);
-	HAL_Delay(1);
-
-	// Switch to 4-bit mode
-	lcd_write_4bits(0x20);
-	HAL_Delay(1);
-
-	// Function set: 4-bit mode, 2 lines, 5x8 font
-	lcd_command(LCD_FUNCTIONSET | LCD_4BITMODE | LCD_2LINE | LCD_5x8DOTS);
-
-	// Display control: display on, cursor off, blink off
-	lcd_command(
-			LCD_DISPLAYCONTROL | LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF);
-
-	// Clear display
-	clearDisplay();
-
-	// Entry mode: increment cursor, no shift
-	lcd_command(LCD_ENTRYMODESET | LCD_ENTRYLEFT | LCD_ENTRYSHIFTDECREMENT);
-
-	HAL_Delay(2);
-}
-
-/**
- * @brief Clear the display
- */
-void clearDisplay(void) {
-	lcd_command(LCD_CLEARDISPLAY);
-	HAL_Delay(2);  // Clear command takes longer
-}
-
-/**
- * @brief Return cursor to home position
- */
-void returnHome(void) {
-	lcd_command(LCD_RETURNHOME);
-	HAL_Delay(2);  // Home command takes longer
-}
-
-/**
- * @brief Enable cursor blinking
- */
-void cursorBlinkingEnable(void) {
-	lcd_command(
-			LCD_DISPLAYCONTROL | LCD_DISPLAYON | LCD_CURSORON | LCD_BLINKON);
-}
-
-/**
- * @brief Disable cursor blinking
- */
-void cursorBlinkingDisable(void) {
-	lcd_command(
-			LCD_DISPLAYCONTROL | LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF);
-}
-
-/**
- * @brief Turn display on
- */
-void displayOn(void) {
-	lcd_command(
-			LCD_DISPLAYCONTROL | LCD_DISPLAYON | LCD_CURSOROFF | LCD_BLINKOFF);
-}
-
-/**
- * @brief Turn display off
- */
-void displayOff(void) {
-	lcd_command(
-			LCD_DISPLAYCONTROL | LCD_DISPLAYOFF | LCD_CURSOROFF | LCD_BLINKOFF);
-}
-
-/**
- * @brief Set cursor position
- * @param row Row number (0 or 1 for 16x2 LCD)
- * @param col Column number (0-15 for 16x2 LCD)
- */
-void setCursor(uint8_t row, uint8_t col) {
-	// Row offsets for 16x2 LCD
-	// Row 0: 0x00-0x0F
-	// Row 1: 0x40-0x4F
-	uint8_t row_offsets[] = { 0x00, 0x40 };
-
-	if (row > 1) {
-		row = 1;  // Clamp to valid row
+static bool bus_write(const uint8_t *data, size_t len)
+{
+	if (hal_i2c_write(s_addr, data, len) != HAL_STATUS_OK) {
+		s_online = false;
+		return false;
 	}
+	return true;
+}
 
-	if (col > 15) {
-		col = 15;  // Clamp to valid column
+static size_t encode_nibble(uint8_t *out, uint8_t high_nibble, uint8_t rs)
+{
+	uint8_t data = (uint8_t)((high_nibble & 0xF0u) | rs | s_backlight);
+
+	out[0] = data;
+	out[1] = (uint8_t)(data | PIN_EN);
+	out[2] = data;
+	return 3;
+}
+
+static size_t encode_byte(uint8_t *out, uint8_t value, uint8_t rs)
+{
+	size_t len = encode_nibble(out, value, rs);
+
+	return len + encode_nibble(out + len, (uint8_t)(value << 4), rs);
+}
+
+static bool send_nibble(uint8_t high_nibble)
+{
+	uint8_t bytes[3];
+
+	return bus_write(bytes, encode_nibble(bytes, high_nibble, 0));
+}
+
+static bool send_command(uint8_t command)
+{
+	uint8_t bytes[BUS_BYTES_PER_LCD_BYTE];
+
+	return bus_write(bytes, encode_byte(bytes, command, 0));
+}
+
+/* Works from any state: 8-bit, 4-bit, or half way through a byte. */
+static bool enter_4bit_mode(void)
+{
+	if (!send_nibble(0x30)) {
+		return false;
 	}
-
-	lcd_command(LCD_SETDDRAMADDR | (col + row_offsets[row]));
+	hal_delay_ms(5);
+	if (!send_nibble(0x30)) {
+		return false;
+	}
+	hal_delay_ms(1);
+	if (!send_nibble(0x30)) {
+		return false;
+	}
+	hal_delay_ms(1);
+	return send_nibble(0x20)
+			&& send_command(CMD_FUNCTION_4BIT_2LINE)
+			&& send_command(CMD_DISPLAY_ON)
+			&& send_command(CMD_ENTRY_INCREMENT);
 }
 
-/**
- * @brief Write a single character to LCD
- * @param lcdchar Character to write
- */
-void writeChar(uint8_t lcdchar) {
-	lcd_data(lcdchar);
+static bool connect(void)
+{
+	/* Probe first so that a missing display costs almost no time. */
+	if (!bus_write(&s_backlight, 1)) {
+		return false;
+	}
+	hal_delay_ms(50); /* the controller needs 40 ms after power-up */
+	if (!enter_4bit_mode() || !send_command(CMD_CLEAR)) {
+		return false;
+	}
+	hal_delay_ms(2);
+	memset(s_shown, ' ', sizeof s_shown);
+	s_online = true;
+	return true;
 }
 
-/**
- * @brief Write a string to LCD
- * @param str Null-terminated string to write
- */
-void writeString(const char *str) {
-	while (*str) {
-		lcd_data(*str++);
+bool lcd_init(uint8_t i2c_addr)
+{
+	s_addr = i2c_addr;
+	s_backlight = PIN_BL;
+	s_online = false;
+	lcd_clear();
+	s_retry_tick = hal_millis();
+	return connect();
+}
+
+bool lcd_is_online(void)
+{
+	return s_online;
+}
+
+void lcd_clear(void)
+{
+	memset(s_frame, ' ', sizeof s_frame);
+	s_row = 0;
+	s_col = 0;
+}
+
+void lcd_set_cursor(uint8_t row, uint8_t col)
+{
+	s_row = (row < LCD_ROWS) ? row : (uint8_t)(LCD_ROWS - 1u);
+	s_col = (col < LCD_COLS) ? col : (uint8_t)(LCD_COLS - 1u);
+}
+
+void lcd_write_char(char ch)
+{
+	if (s_col < LCD_COLS) {
+		s_frame[s_row][s_col++] = (ch != '\0') ? ch : ' ';
 	}
 }
 
-/**
- * @brief Turn backlight on
- */
-void backlightOn(void) {
-	backlight_state = LCD_BL;
-	lcd_i2c_write(backlight_state);
+void lcd_write_string(const char *str)
+{
+	while (*str != '\0') {
+		lcd_write_char(*str++);
+	}
 }
 
-/**
- * @brief Turn backlight off
- */
-void backlightOff(void) {
-	backlight_state = 0;
-	lcd_i2c_write(backlight_state);
+/* Send one run of adjacent changed characters. */
+static void send_changes(void)
+{
+	uint8_t bytes[(1u + LCD_CHARS_PER_UPDATE) * BUS_BYTES_PER_LCD_BYTE];
+
+	for (uint8_t row = 0; row < LCD_ROWS; row++) {
+		for (uint8_t col = 0; col < LCD_COLS; col++) {
+			if (s_frame[row][col] == s_shown[row][col]) {
+				continue;
+			}
+
+			uint8_t count = 0;
+			size_t len = encode_byte(bytes,
+					(uint8_t)(CMD_SET_DDRAM | (row * 0x40u + col)), 0);
+
+			while (count < LCD_CHARS_PER_UPDATE && col + count < LCD_COLS
+					&& s_frame[row][col + count] != s_shown[row][col + count]) {
+				len += encode_byte(bytes + len,
+						(uint8_t)s_frame[row][col + count], PIN_RS);
+				count++;
+			}
+			if (bus_write(bytes, len)) {
+				memcpy(&s_shown[row][col], &s_frame[row][col], count);
+			}
+			return;
+		}
+	}
 }
 
+void lcd_update(uint32_t now)
+{
+	if (s_online) {
+		send_changes();
+		if (!s_online) {
+			s_retry_tick = now;
+		}
+	} else if (now - s_retry_tick >= LCD_RETRY_MS) {
+		(void)connect();
+		s_retry_tick = hal_millis();
+	}
+}
+
+void lcd_resync(void)
+{
+	if (s_online && enter_4bit_mode()) {
+		memset(s_shown, 0, sizeof s_shown);
+	}
+}
+
+void lcd_set_backlight(bool on)
+{
+	s_backlight = on ? PIN_BL : 0u;
+	if (s_online) {
+		(void)bus_write(&s_backlight, 1);
+	}
+}

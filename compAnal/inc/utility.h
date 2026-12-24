@@ -1,31 +1,37 @@
 /*
- * utility.h
+ * utility.h - number formatting without printf
  *
  *  Created on: Mar 7, 2026
  *      Author: nikhi
  */
+#ifndef INC_UTILITY_H_
+#define INC_UTILITY_H_
 
-#ifndef SRC_UTILITY_H_
-#define SRC_UTILITY_H_
+#include <stdint.h>
 
-#include "main.h"
+/* Buffer size that is always enough for util_format_fixed(). */
+#define UTIL_FORMAT_SIZE 16u
 
-#define ADCSCALERMULT 330
-#define ADCSCALERDIV  4095
+/*
+ * Write value as a zero-padded fixed-point number. Examples:
+ *   util_format_fixed(s, 6767, 2, 2)  -> "67.67"
+ *   util_format_fixed(s, 1100, 1, 3)  -> "1.100"
+ *   util_format_fixed(s,  123, 5, 0)  -> "00123"
+ * int_digits is 1..9 and decimals 0..4. A value that does not fit saturates
+ * to all nines instead of silently dropping its leading digits.
+ */
+void util_format_fixed(char *out, uint32_t value, uint8_t int_digits,
+		uint8_t decimals);
 
-extern ADC_HandleTypeDef hadc1;
+/* "00120" -> "  120", "00.50" -> " 0.50". */
+void util_blank_leading_zeros(char *text);
 
-// converts 6767 to 67.67 string
- void convertDecimalToString(uint16_t value, char *string);
-// converts 67674 to 67674 string
- void convertIntegerToString(uint16_t value, char *string);
-// converts 4566 to .4566 string
- void convertFloatToString(uint16_t value, char *string);
-// converts 4555 to 4.555 string
- void convertFloatToString1(uint16_t value, char *string);
+/*
+ * Write value with an SI prefix, always 7 characters: " 1.234n", "12.345u",
+ * "123.45k". prefixes lists the prefix of value's own unit first and then each
+ * following factor of 1000, e.g. "pnum" for a value in pico-units. Use ' ' for
+ * "no prefix". Negative values are written as zero.
+ */
+void util_format_si(char *out, float value, const char *prefixes);
 
- void getStringVBatAdcValue(char *Voltage);
-
-uint16_t getVbatAdcValue(void);
-
-#endif /* SRC_UTILITY_H_ */
+#endif /* INC_UTILITY_H_ */

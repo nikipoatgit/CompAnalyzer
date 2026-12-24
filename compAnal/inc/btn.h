@@ -1,42 +1,34 @@
 /*
- * btn.h
+ * btn.h - debouncing and short / long / repeat detection
  *
  *  Created on: Feb 7, 2026
  *      Author: nikhi
  */
-
 #ifndef INC_BTN_H_
 #define INC_BTN_H_
 
-#include "main.h"
-
-#define PLUS_BTN_PIN PLUS_Pin
-#define MINUS_BTN_PIN MINUS_Pin
-#define OK_BTN_PIN OK_Pin
-#define BACK_BTN_PIN BACK_Pin
-
-#define PLUS_GPIO_Port GPIOA
-#define MINUS_GPIO_Port GPIOA
-#define OK_GPIO_Port GPIOA
-#define BACK_GPIO_Port GPIOA
-
-#define DEBOUNCETICK 100
-#define LONG_PRESS_MS   2000
-#define REPEAT_START_MS 1000
-#define REPEAT_MS       100
+#include <stdbool.h>
+#include <stdint.h>
+#include "hal.h"
 
 typedef enum {
-	BTN_PLUS = 0, BTN_MINUS = 1, BTN_OK = 2, BTN_BACK = 3, BTN_COUNT = 4
-} btnState;
+	BTN_EVENT_NONE = 0,
+	BTN_EVENT_PRESS,   /* PLUS, MINUS, BACK: as soon as it is pressed */
+	BTN_EVENT_REPEAT,  /* PLUS, MINUS: periodically while held */
+	BTN_EVENT_SHORT,   /* OK: released before the long press time */
+	BTN_EVENT_LONG     /* OK: held for the long press time */
+} btn_event_type_t;
 
 typedef struct {
-	uint32_t pressTick;
-	uint8_t pressed;
-} BtnState_t;
+	btn_event_type_t type;
+	hal_button_t button;
+	uint32_t held_ms;
+} btn_event_t;
 
-#define BTN_PLUS_READ()   (HAL_GPIO_ReadPin(PLUS_GPIO_Port,  PLUS_Pin)  == GPIO_PIN_RESET)
-#define BTN_MINUS_READ()  (HAL_GPIO_ReadPin(MINUS_GPIO_Port, MINUS_Pin) == GPIO_PIN_RESET)
-#define BTN_OK_READ()     (HAL_GPIO_ReadPin(OK_GPIO_Port,    OK_Pin)    == GPIO_PIN_RESET)
-#define BTN_BACK_READ()   (HAL_GPIO_ReadPin(BACK_GPIO_Port,  BACK_Pin)  == GPIO_PIN_RESET)
+void btn_init(void);
+
+/* Call every main-loop pass. Returns true and fills *event if something
+ * happened. At most one event per call, so call it until it returns false. */
+bool btn_poll(uint32_t now, btn_event_t *event);
 
 #endif /* INC_BTN_H_ */
