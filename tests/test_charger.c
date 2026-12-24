@@ -171,3 +171,57 @@ TEST(voltage_reading_follows_the_real_reference)
 	host_vref_set(2900, HAL_STATUS_ERROR);
 	CHECK_EQ(charger_start(&config, hal_millis()), CHARGER_FAULT_ADC);
 }
+
+TEST(guessed_reference_refuses_to_charge)
+{
+	connect_cell(3700);
+	host_vref_set(3300, HAL_STATUS_UNSUPPORTED);
+	CHECK_EQ(charger_start(&config, hal_millis()), CHARGER_UNSUPPORTED);
+	check_off(CHARGER_UNSUPPORTED);
+	CHECK_EQ(host_charger_max_duty(), 0);
+}
+
+TEST(nearly_full_cell_ends_as_full)
+{
+	static const double start_mv[] = { 4195, 4196, 4198, 4199 };
+
+	for (int i = 0; i < 4; i++) {
+		connect_cell(start_mv[i]);
+		(void)charger_start(&config, hal_millis());
+		run_ms(2u * 3600000u);
+		check_off(CHARGER_DONE);
+	}
+}
+
+TEST(one_disturbed_sample_does_not_end_precharge)
+{
+	connect_cell(2300);
+	CHECK_EQ(charger_start(&config, hal_millis()), CHARGER_PRECHARGE);
+	run_ms(10000);
+	host_battery_set_mv(3200);
+	run_ms(BAT_SAMPLE_PERIOD_MS);
+	host_battery_set_mv(2310);
+	run_ms(30000);
+	CHECK_EQ(charger_status()->state, CHARGER_PRECHARGE);
+	CHECK(host_charger_current_ma() < 51.0);
+	host_battery_set_mv(3200);
+	run_ms(1000);
+	CHECK_EQ(charger_status()->state, CHARGER_CC);
+}
+
+TEST(other_output_stuck_at_start_ends_in_emergency_off)
+{
+	static const discharge_config_t test = { .cutoff_cv = 300,
+			.mode = DISCHARGE_CC, .i_set_ma = 500, .p_set_mw = 1000,
+			.k = BAT_DEFAULT_K, .c = BAT_DEFAULT_C };
+
+	connect_cell(3700);
+	host_load_fail(1);
+	CHECK_EQ(charger_start(&config, hal_millis()), CHARGER_FAULT_HARDWARE);
+	CHECK(host_load_emergency());
+
+	connect_cell(3700);
+	host_charger_fail(1);
+	CHECK_EQ(discharge_start(&test, hal_millis()), DISCHARGE_FAULT_LOAD);
+	CHECK(host_load_emergency());
+}

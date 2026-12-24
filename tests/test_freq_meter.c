@@ -238,3 +238,20 @@ TEST(unsupported_input)
 	run_ms(SETTLE_MS);
 	CHECK_EQ(freq_meter_state(), FREQ_METER_UNSUPPORTED);
 }
+
+TEST(a_port_that_can_only_count)
+{
+	host_reset();
+	host_set_unsupported(HOST_FEATURE_FREQ_PERIOD, true);
+	freq_meter_start(hal_millis());
+	run_ms(3000);
+	CHECK_EQ(freq_meter_state(), FREQ_METER_NO_SIGNAL);
+	host_freq_set_hz(100000);
+	run_ms(3000);
+	CHECK_EQ(freq_meter_state(), FREQ_METER_OK);
+	CHECK(llabs((long long)freq_meter_millihertz() - 100000000ll) < 20000ll);
+	host_freq_set_hz(2000);
+	run_ms(3000);
+	CHECK_EQ(freq_meter_state(), FREQ_METER_OK);
+	CHECK(llabs((long long)freq_meter_millihertz() - 2000000ll) < 20000ll);
+}

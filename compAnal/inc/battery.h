@@ -17,6 +17,10 @@ typedef enum {
 /* Averaged battery voltage. */
 battery_read_t battery_read_mv(uint32_t *mv);
 
+/* False if the voltage scale rests on a guessed ADC reference: good enough to
+ * display, not to charge a lithium cell. */
+bool battery_scale_is_known(void);
+
 /* Battery temperature in 0.1 degC from the NTC. False if the ADC failed or the
  * sensor is open or shorted. */
 bool battery_read_temperature(int16_t *deci_c);

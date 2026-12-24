@@ -38,7 +38,9 @@ Inside `compAnal/`, measuring is separate from displaying:
 
 No RTOS. `main()` calls `app_init()` once and `app_tick()` forever: kick the
 watchdog, poll buttons, run the current screen, send a few changed LCD
-characters. Nothing may block for long (a pass is a few ms, 1 s is the limit).
+characters. Nothing may block for long (a pass is
+usually a few ms, up to about 20 ms when the LCD is refreshed every 5 s and about
+70 ms when a display is reconnected; 1 s is the limit).
 
 A screen is a `screen_t` table: `enter`, `leave`, `event`, `tick`, `draw`.
 `leave` always runs, so that is where hardware is switched off. `draw` starts
@@ -131,6 +133,9 @@ TIM2, TIM5, the watchdog and all assumed pins are set up in
    10 kOhm to PC1, which protects the ADC. Resistors of 1 % or better. No
    Schottky clamps on the node: their leakage spoils the 1 MOhm range. Always
    short a capacitor before connecting it, a charged one can destroy the pins.
+   The output resistance of PC4 (20 to 50 Ohm) adds to the 1 kOhm, so parts above
+   about 1 uF read 2 to 5 % high. Calibrate with a known capacitor:
+   new `CAP_R_LOW_OHM` = old value * reading / true value.
 6. **ESR** (assumed): PE13 controls a high-side switch that connects the
    3 V supply of the MCU through 47 Ohm in total to the capacitor node. Turn-on well below 1 us.
    Shown from 47 uF. One ADC step is about 11 mOhm, so it finds bad
@@ -160,6 +165,11 @@ TIM2, TIM5, the watchdog and all assumed pins are set up in
   with the internal reference, so battery readings do not depend on it.
 - The debugger freezes the watchdog only while load and charger are off. A
   breakpoint during a test ends in a reset after 2 to 6 s, on purpose.
+
+- If the reference cannot be measured (clone chips without factory calibration,
+  other MCUs), charging is refused as NOT AVAILABLE. Measure the analog supply
+  with a voltmeter and build with `-DBAT_ADC_VREF_MV=<mV>`. A value that is too
+  low overcharges the cell.
 
 ## First power-up
 

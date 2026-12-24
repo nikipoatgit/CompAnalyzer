@@ -24,9 +24,14 @@
 #endif
 
 /* ---- battery ---- */
-/* CIRCUIT: ADC reference, only used if the port cannot measure it. */
-#ifndef BAT_ADC_VREF_MV
+/* CIRCUIT: ADC reference, only used if the port cannot measure it. The default
+ * is a guess, and a guess that is too low overcharges the cell. So charging is
+ * refused until the real value has been measured with a voltmeter and defined. */
+#ifdef BAT_ADC_VREF_MV
+#define BAT_ADC_VREF_ASSUMED 0
+#else
 #define BAT_ADC_VREF_MV 3000u
+#define BAT_ADC_VREF_ASSUMED 1
 #endif
 /* CIRCUIT: battery divider, V_battery = V_pin * NUM / DEN. 21/10 = 10k from the
  * battery to the pin and 10k to GND, in parallel with the 100k that the audio
@@ -117,7 +122,8 @@
 
 /* ---- capacitance ---- */
 #ifndef CAP_R_LOW_OHM
-#define CAP_R_LOW_OHM 1000.0f     /* CIRCUIT */
+/* CIRCUIT: resistor plus output resistance of the pin, 20 to 50 Ohm on STM32 */
+#define CAP_R_LOW_OHM 1000.0f
 #endif
 #ifndef CAP_R_HIGH_OHM
 #define CAP_R_HIGH_OHM 1000000.0f /* CIRCUIT */

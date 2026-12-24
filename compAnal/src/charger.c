@@ -20,6 +20,7 @@ static uint32_t s_taper_ms;
 static uint8_t s_bad_adc;
 static uint8_t s_bad_voltage;
 static uint8_t s_bad_temperature;
+static uint8_t s_precharged;
 
 bool charger_is_active(void)
 {
@@ -86,8 +87,12 @@ charger_state_t charger_start(const charger_config_t *config, uint32_t now)
 	s_bad_adc = 0;
 	s_bad_voltage = 0;
 	s_bad_temperature = 0;
+	s_precharged = 0;
 
 	load = hal_load_set_duty(0); /* never charge into the load */
+	if (load != HAL_STATUS_OK && load != HAL_STATUS_UNSUPPORTED) {
+		hal_emergency_off();
+	}
 	voltage = battery_read_mv(&s_status.v_mv);
 	if (config->target_cv < CHG_TARGET_MIN_CV
 			|| config->target_cv > CHG_TARGET_MAX_CV
@@ -104,6 +109,8 @@ charger_state_t charger_start(const charger_config_t *config, uint32_t now)
 		finish(CHARGER_FAULT_ADC);
 	} else if (voltage == BATTERY_READ_TOO_HIGH) {
 		finish(CHARGER_FAULT_VOLTAGE);
+	} else if (!battery_scale_is_known()) {
+		finish(CHARGER_UNSUPPORTED);
 	} else if (s_status.v_mv < CHG_CELL_MIN_MV) {
 		finish(CHARGER_REFUSED_BATTERY);
 	} else if (s_status.v_mv >= target_mv) {
@@ -207,12 +214,17 @@ void charger_tick(uint32_t now)
 		return;
 	}
 
-	if (s_status.state == CHARGER_PRECHARGE
-			&& s_status.v_mv >= CHG_PRECHARGE_MV) {
-		s_status.state = CHARGER_CC;
+	if (s_status.state == CHARGER_PRECHARGE) {
+		/* one disturbed sample must not release the full current */
+		s_precharged = (s_status.v_mv >= CHG_PRECHARGE_MV)
+				? (uint8_t)(s_precharged + 1u) : 0u;
+		if (s_precharged >= CHG_BAD_SAMPLES) {
+			s_status.state = CHARGER_CC;
+		}
 	}
+	/* From the lower edge of the band, where the current stops rising. */
 	if (s_status.state == CHARGER_CC
-			&& s_status.v_mv >= s_config.target_cv * 10u) {
+			&& s_status.v_mv + CHG_CV_BAND_MV >= s_config.target_cv * 10u) {
 		s_status.state = CHARGER_CV;
 	}
 

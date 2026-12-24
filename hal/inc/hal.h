@@ -72,7 +72,8 @@ typedef enum {
 hal_status_t hal_adc_read(hal_adc_channel_t channel, uint16_t *raw);
 
 /* Measured voltage that corresponds to HAL_ADC_FULL_SCALE. UNSUPPORTED if the
- * MCU cannot measure it: BAT_ADC_VREF_MV is used instead. */
+ * MCU cannot measure it: BAT_ADC_VREF_MV is used instead, and charging is
+ * refused unless the board defines that value itself. */
 hal_status_t hal_adc_vref_mv(uint32_t *mv);
 
 /* ---- electronic load reference (PWM -> RC filter -> current sink) -------- */

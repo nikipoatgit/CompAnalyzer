@@ -15,10 +15,17 @@ static hal_freq_mode_t s_mode;
 static uint64_t s_millihertz;
 static uint32_t s_gate_tick;
 static bool s_running;
+static bool s_count_only; /* the port has no PERIOD mode */
 
 static void open_gate(uint32_t now)
 {
 	hal_status_t status = hal_freq_start(s_mode);
+
+	if (status == HAL_STATUS_UNSUPPORTED && s_mode == HAL_FREQ_PERIOD) {
+		s_count_only = true;
+		s_mode = HAL_FREQ_COUNT;
+		status = hal_freq_start(s_mode);
+	}
 
 	s_gate_tick = now;
 	s_running = (status == HAL_STATUS_OK);
@@ -34,6 +41,7 @@ void freq_meter_start(uint32_t now)
 	s_state = FREQ_METER_WAIT;
 	s_millihertz = 0;
 	s_mode = HAL_FREQ_COUNT;
+	s_count_only = false;
 	open_gate(now);
 }
 
@@ -59,7 +67,7 @@ static void evaluate(const hal_freq_sample_t *sample)
 	}
 
 	if (s_mode == HAL_FREQ_COUNT) {
-		if (millihertz < FREQ_PERIOD_BELOW_HZ * 1000ull) {
+		if (!s_count_only && millihertz < FREQ_PERIOD_BELOW_HZ * 1000ull) {
 			s_mode = HAL_FREQ_PERIOD; /* too coarse, measure again */
 			return;
 		}

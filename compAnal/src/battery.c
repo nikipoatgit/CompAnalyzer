@@ -43,6 +43,14 @@ battery_read_t battery_read_mv(uint32_t *mv)
 			? BATTERY_READ_TOO_HIGH : BATTERY_READ_OK;
 }
 
+bool battery_scale_is_known(void)
+{
+	uint32_t vref_mv;
+
+	return !BAT_ADC_VREF_ASSUMED
+			|| hal_adc_vref_mv(&vref_mv) == HAL_STATUS_OK;
+}
+
 bool battery_read_temperature(int16_t *deci_c)
 {
 	const float full = (float)HAL_ADC_FULL_SCALE * (float)BAT_ADC_AVERAGE;

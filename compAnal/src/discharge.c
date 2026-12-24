@@ -131,6 +131,7 @@ discharge_state_t discharge_start(const discharge_config_t *config,
 	/* Never discharge the charger. A board without one is fine. */
 	status = hal_charger_set_duty(0);
 	if (status != HAL_STATUS_OK && status != HAL_STATUS_UNSUPPORTED) {
+		hal_emergency_off();
 		finish(DISCHARGE_FAULT_LOAD);
 		return s_status.state;
 	}
