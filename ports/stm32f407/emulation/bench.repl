@@ -1,0 +1,21 @@
+// The parts of the bench that Renode has no (sufficient) model for: models.cs
+
+lcd: CompAnalyzer.PCF8574_HD44780 @ i2c1 0x20
+
+pwmMeter: CompAnalyzer.DutyMeter @ gpioPortE 9
+
+chargerMeter: CompAnalyzer.DutyMeter @ gpioPortE 11
+
+gpioPortE:
+    9 -> pwmMeter@0
+    11 -> chargerMeter@0
+
+// TIM1 reaches PE9 and PE11 only through alternate function 1 of the pins
+timer1: CompAnalyzer.Tim1Pwm @ sysbus 0x40010000
+    Output -> gpioPortE#9@1
+    Output2 -> gpioPortE#11@1
+
+adc1: CompAnalyzer.AdcWithRC @ sysbus 0x40012000
+
+timer2: CompAnalyzer.Tim2Input @ sysbus 0x40000000
+    -> nvic@28

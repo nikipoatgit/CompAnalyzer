@@ -188,6 +188,12 @@ Done, without hardware:
   including the LCD protocol at bit level, injected failures, counter wrap and
   millions of random button presses.
 - The firmware builds without warnings, with CMake and arm-none-eabi-gcc 14.2.
+- `gcc -fanalyzer` on core, driver and STM32 port: no defects reported.
+
+Unfinished: `ports/stm32f407/emulation/` runs the real binary in Renode
+(`RENODE=... ports/stm32f407/emulation/run.sh`). The models and checks were
+adapted to the charger, ESR and 3.0 V supply, but that version has not completed
+a run yet. Its failures may be mistakes in the models.
 
 Not verified: everything analog, real timing, noise, and the build inside
 STM32CubeIDE. A simulation only contains what its author thought of.
