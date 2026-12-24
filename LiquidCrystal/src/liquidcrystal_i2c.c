@@ -13,6 +13,7 @@
 
 /* HD44780 commands */
 #define CMD_CLEAR 0x01u
+#define CMD_HOME 0x02u
 #define CMD_ENTRY_INCREMENT 0x06u
 #define CMD_DISPLAY_ON 0x0Cu /* cursor and blink off */
 #define CMD_FUNCTION_4BIT_2LINE 0x28u
@@ -27,6 +28,7 @@ static uint8_t s_addr;
 static uint8_t s_backlight = PIN_BL;
 static bool s_online;
 static uint32_t s_retry_tick;
+static uint32_t s_resync_tick;
 
 static char s_frame[LCD_ROWS][LCD_COLS]; /* what should be visible */
 static char s_shown[LCD_ROWS][LCD_COLS]; /* what the display holds, 0 = unknown */
@@ -106,6 +108,7 @@ static bool connect(void)
 	}
 	hal_delay_ms(2);
 	memset(s_shown, ' ', sizeof s_shown);
+	s_resync_tick = hal_millis();
 	s_online = true;
 	return true;
 }
@@ -152,8 +155,8 @@ void lcd_write_string(const char *str)
 	}
 }
 
-/* Send one run of adjacent changed characters. */
-static void send_changes(void)
+/* Send one run of adjacent changed characters. False if there was none. */
+static bool send_changes(void)
 {
 	uint8_t bytes[(1u + LCD_CHARS_PER_UPDATE) * BUS_BYTES_PER_LCD_BYTE];
 
@@ -176,15 +179,21 @@ static void send_changes(void)
 			if (bus_write(bytes, len)) {
 				memcpy(&s_shown[row][col], &s_frame[row][col], count);
 			}
-			return;
+			return true;
 		}
 	}
+	return false;
 }
 
 void lcd_update(uint32_t now)
 {
 	if (s_online) {
-		send_changes();
+		/* A static text would never reveal that the display was unplugged or
+		 * lost its power for a moment, so refresh it in idle passes. */
+		if (!send_changes() && now - s_resync_tick >= LCD_RESYNC_MS) {
+			s_resync_tick = now;
+			lcd_resync();
+		}
 		if (!s_online) {
 			s_retry_tick = now;
 		}
@@ -196,7 +205,9 @@ void lcd_update(uint32_t now)
 
 void lcd_resync(void)
 {
-	if (s_online && enter_4bit_mode()) {
+	/* "Home" also undoes a display shift; it keeps the text. */
+	if (s_online && enter_4bit_mode() && send_command(CMD_HOME)) {
+		hal_delay_ms(2);
 		memset(s_shown, 0, sizeof s_shown);
 	}
 }

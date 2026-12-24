@@ -27,7 +27,7 @@ Inside `compAnal/`, measuring is separate from displaying:
 |---|---|
 | `discharge.c` CC/CP load, mAh, mWh, cutoff | `bat.c` |
 | `charger.c` precharge, CC, CV, safety limits | `chg.c` |
-| `battery.c` voltage and temperature | `bat.c`, `chg.c` |
+| `battery.c` voltage, temperature | `bat.c`, `chg.c` |
 | `cap_meter.c` | `cap.c` |
 | `freq_meter.c` auto-ranging | `freq.c`, `ind.c` |
 
@@ -108,10 +108,12 @@ TIM2, TIM5, the watchdog and all assumed pins are set up in
 
 ### Circuits
 
-1. **Battery voltage** (assumed): 100 kOhm from battery + to PA4, 100 kOhm and
-   100 nF from PA4 to GND: 0..6.6 V. The original firmware had no divider
-   (3.3 V maximum). Set `BAT_DIVIDER_NUM/DEN` to match. **With a wrong ratio
-   both the cutoff and the charging voltage are wrong.**
+1. **Battery voltage** (assumed): 10 kOhm from battery + to PA4 and 10 kOhm
+   from PA4 to GND. On the Discovery board the audio circuit adds 100 kOhm from
+   PA4 to GND (through R48), so the ratio is 21/10, not 2/1. Range about 6.3 V.
+   The original firmware had no divider (3.3 V maximum). Set
+   `BAT_DIVIDER_NUM/DEN` to match. **A ratio that is too small overcharges the
+   cell.** After any change compare VBAT with a voltmeter.
 2. **Electronic load** (original idea): PWM -> RC low-pass (time constant below
    50 ms) -> op-amp + MOSFET + shunt current sink. Calibration as in the
    original: `duty = K * I[mA] / 10000 + C`, duty 0..4095. There is no current
@@ -122,26 +124,42 @@ TIM2, TIM5, the watchdog and all assumed pins are set up in
    `CHG_K`, `CHG_C` in `app_config.h`. One lithium cell only; default 4.20 V.
    LiFePO4 needs 3.65 V. NiMH and lead-acid are not supported.
 4. **NTC** (assumed): 10 kOhm, beta 3950, from PC2 to GND, touching the cell;
-   10 kOhm from PC2 to 3.3 V. Charging requires it and is limited to 0..45 degC.
+   10 kOhm from PC2 to the 3 V supply of the MCU. Charging requires it and is limited to 0..45 degC.
    Discharging works without it, and stops above 60 degC if it is there.
-5. **Capacitance** (assumed): capacitor from PC1 (+) to GND (-); PC4 through
-   1 kOhm and PC5 through 1 MOhm to the same node. Resistors of 1 % or better.
-   Discharge capacitors before connecting them.
-6. **ESR** (assumed): PE13 controls a high-side switch that connects 3.3 V
-   through 47 Ohm in total to the capacitor node. Turn-on well below 1 us.
+5. **Capacitance** (assumed): capacitor from the measuring node (+) to GND (-);
+   PC4 through 1 kOhm and PC5 through 1 MOhm to that node, and the node through
+   10 kOhm to PC1, which protects the ADC. Resistors of 1 % or better. No
+   Schottky clamps on the node: their leakage spoils the 1 MOhm range. Always
+   short a capacitor before connecting it, a charged one can destroy the pins.
+6. **ESR** (assumed): PE13 controls a high-side switch that connects the
+   3 V supply of the MCU through 47 Ohm in total to the capacitor node. Turn-on well below 1 us.
    Shown from 47 uF. One ADC step is about 11 mOhm, so it finds bad
    electrolytics but cannot grade low-ESR parts.
 7. **Inductance** (assumed): the coil and a 1 nF C0G capacitor
-   (`IND_REF_CAP_PF`) in an LM311-style LC oscillator; output to PA15.
-   IND and FREQ share that input.
-8. **Frequency** (assumed): clean 0..3.3 V edges; use a Schmitt trigger and
-   clamp for anything else.
+   (`IND_REF_CAP_PF`) in an LM311-style LC oscillator, its output pulled up to
+   the 3 V of the board (not 5 V) and connected to PA15. IND and FREQ share
+   that input.
+8. **Frequency** (assumed): clean 0..3 V logic edges. PA15 is not 5 V tolerant
+   here; use a Schmitt trigger and a divider or clamp for anything else.
 9. **Pull-downs** (assumed, important): 10 kOhm to GND on PE9, PE11, PE12 and
-   PE13. During reset the MCU pins float, and only these keep the load and the
-   charger off.
+   PE13, and better a further one at the input of the current sink itself.
+   During reset the MCU pins float, and only these keep load and charger off.
 10. **Cell protection** (assumed, important): an independent protection circuit
     (over-voltage, under-voltage, over-current) and a fuse. The firmware must
     not be the only thing protecting a lithium cell.
+
+11. **LCD** (original): PCF8574 at 0x20. Common backpacks use 0x27 or 0x3F, see
+    `LCD_I2C_ADDR`. PB7 has no pull-up on the Discovery board: add 4.7 kOhm to
+    3 V unless the module has one.
+12. **Buttons** (original): four external buttons to GND. The blue button of the
+    Discovery board connects PA0 to 3 V and therefore has no function.
+
+### Facts about the STM32F407G-DISC1
+
+- Its analog supply is about 3.0 V, not 3.3 V. `hal_adc_vref_mv()` measures it
+  with the internal reference, so battery readings do not depend on it.
+- The debugger freezes the watchdog only while load and charger are off. A
+  breakpoint during a test ends in a reset after 2 to 6 s, on purpose.
 
 ## First power-up
 
@@ -151,3 +169,15 @@ TIM2, TIM5, the watchdog and all assumed pins are set up in
 4. Calibrate K and C of the load with the bench supply and an ammeter.
 5. Charger: first into a resistor or electronic load, then check that the
    voltage loop holds 4.20 V with a meter on the cell. Never unattended.
+
+## Verification
+
+Done, without hardware:
+
+- `tests/`: the whole application on a simulated board under ASan and UBSan,
+  including the LCD protocol at bit level, injected failures, counter wrap and
+  millions of random button presses.
+- The firmware builds without warnings, with CMake and arm-none-eabi-gcc 14.2.
+
+Not verified: everything analog, real timing, noise, and the build inside
+STM32CubeIDE. A simulation only contains what its author thought of.

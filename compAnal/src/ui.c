@@ -105,6 +105,11 @@ bool ui_is_back(const btn_event_t *event)
 	return event->button == HAL_BUTTON_BACK && event->type == BTN_EVENT_PRESS;
 }
 
+bool ui_is_page_flip(const btn_event_t *event)
+{
+	return event->type == BTN_EVENT_PRESS && ui_direction(event) != 0;
+}
+
 bool ui_is_ok(const btn_event_t *event)
 {
 	return event->button == HAL_BUTTON_OK && event->type == BTN_EVENT_SHORT;

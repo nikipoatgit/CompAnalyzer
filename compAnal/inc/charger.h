@@ -30,6 +30,7 @@ typedef enum {
 	CHARGER_REFUSED_BATTERY, /* no cell, or too deeply discharged */
 	CHARGER_REFUSED_FULL,    /* already at the target voltage */
 	CHARGER_REFUSED_CONFIG,
+	CHARGER_UNSUPPORTED,     /* the board has no charger */
 	CHARGER_FAULT_VOLTAGE,   /* cell removed, shorted or over-voltage */
 	CHARGER_FAULT_TEMPERATURE,
 	CHARGER_FAULT_TIMEOUT,

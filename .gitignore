@@ -1,6 +1,7 @@
 # Build output
 build/
 Debug/
+Release/
 
 # IDE / editor
 .vscode/

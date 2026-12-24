@@ -1,7 +1,8 @@
 /*
  * cap_meter.h - capacitance from the RC charging curve, without any UI
  *
- * Circuit: the capacitor sits between the ADC pin and GND. Two GPIOs reach the
+ * Circuit: the capacitor sits between the node and GND; 10 kOhm in series from
+ * the node protect the ADC pin. Two GPIOs reach the
  * same node through CAP_R_LOW_OHM and CAP_R_HIGH_OHM, and a transistor connects
  * it to the supply through CAP_R_PULSE_OHM for the ESR measurement.
  */
@@ -31,5 +32,6 @@ float cap_meter_picofarads(void);
 bool cap_meter_esr(float *ohm);
 /* Take the present (small) reading as the stray capacitance of the leads. */
 void cap_meter_zero(void);
+bool cap_meter_can_zero(void);
 
 #endif /* INC_CAP_METER_H_ */

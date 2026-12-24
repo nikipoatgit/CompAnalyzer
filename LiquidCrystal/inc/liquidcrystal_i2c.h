@@ -18,6 +18,7 @@
 #define LCD_ROWS 2u
 #define LCD_COLS 16u
 #define LCD_RETRY_MS 1000u /* between attempts to find a missing display */
+#define LCD_RESYNC_MS 5000u /* between automatic calls of lcd_resync() */
 
 /* Power-up initialisation. If no display answers, lcd_update() keeps trying in
  * the background, so the result may be ignored. */
@@ -36,7 +37,8 @@ void lcd_write_string(const char *str);
 #define LCD_CHARS_PER_UPDATE 4u
 void lcd_update(uint32_t now);
 /* Re-synchronise the 4-bit interface and resend everything. Repairs a display
- * garbled by electrical noise. Blocks for about 10 ms, does not flicker. */
+ * garbled by electrical noise or a power dip. Blocks for about 12 ms, does not
+ * flicker. lcd_update() does this regularly by itself. */
 void lcd_resync(void);
 void lcd_set_backlight(bool on);
 

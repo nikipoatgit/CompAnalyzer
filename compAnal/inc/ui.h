@@ -46,6 +46,8 @@ void ui_goto(screen_id_t screen, uint32_t now);
 /* +1 for PLUS, -1 for MINUS (press or repeat), 0 for anything else. */
 int8_t ui_direction(const btn_event_t *event);
 bool ui_is_back(const btn_event_t *event);
+/* PLUS or MINUS pressed; holding does not repeat. */
+bool ui_is_page_flip(const btn_event_t *event);
 bool ui_is_ok(const btn_event_t *event);
 /* Move a menu cursor, wrapping around at both ends. */
 uint8_t ui_cycle(uint8_t index, uint8_t count, int8_t direction);

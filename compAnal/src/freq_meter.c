@@ -24,6 +24,8 @@ static void open_gate(uint32_t now)
 	s_running = (status == HAL_STATUS_OK);
 	if (status == HAL_STATUS_UNSUPPORTED) {
 		s_state = FREQ_METER_UNSUPPORTED;
+	} else if (status != HAL_STATUS_OK) {
+		s_state = FREQ_METER_NO_SIGNAL; /* do not keep showing an old value */
 	}
 }
 
@@ -61,9 +63,13 @@ static void evaluate(const hal_freq_sample_t *sample)
 			s_mode = HAL_FREQ_PERIOD; /* too coarse, measure again */
 			return;
 		}
-	} else if (sample->overrun || millihertz > FREQ_COUNT_ABOVE_HZ * 1000ull) {
+	} else {
+		/* Look with COUNT again each time: PERIOD can be blind to a fast
+		 * signal that has been connected in the meantime. */
 		s_mode = HAL_FREQ_COUNT;
-		return;
+		if (sample->overrun) {
+			return;
+		}
 	}
 
 	s_millihertz = millihertz;

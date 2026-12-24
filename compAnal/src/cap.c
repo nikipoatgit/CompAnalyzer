@@ -49,8 +49,8 @@ static void draw_value(void)
 		ui_write_number((uint32_t)(esr * 100.0f + 0.5f), 2, 2);
 		lcd_write_string(" D:");
 		ui_write_number((uint32_t)(dissipation * 100.0f + 0.5f), 1, 2);
-	} else {
-		lcd_write_string("OK = ZERO");
+	} else if (cap_meter_can_zero()) {
+		lcd_write_string("OK=ZERO");
 	}
 }
 

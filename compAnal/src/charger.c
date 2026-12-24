@@ -29,7 +29,11 @@ bool charger_is_active(void)
 
 static void finish(charger_state_t state)
 {
-	if (hal_charger_set_duty(0) != HAL_STATUS_OK) {
+	hal_status_t status = hal_charger_set_duty(0);
+
+	if (status == HAL_STATUS_UNSUPPORTED && !charger_is_active()) {
+		state = CHARGER_UNSUPPORTED;
+	} else if (status != HAL_STATUS_OK) {
 		hal_emergency_off();
 		state = CHARGER_FAULT_HARDWARE;
 	}
@@ -68,6 +72,8 @@ static bool temperature_ok(void)
 charger_state_t charger_start(const charger_config_t *config, uint32_t now)
 {
 	uint32_t target_mv = config->target_cv * 10u;
+	battery_read_t voltage;
+	hal_status_t load;
 
 	if (charger_is_active()) {
 		return s_status.state;
@@ -81,6 +87,8 @@ charger_state_t charger_start(const charger_config_t *config, uint32_t now)
 	s_bad_voltage = 0;
 	s_bad_temperature = 0;
 
+	load = hal_load_set_duty(0); /* never charge into the load */
+	voltage = battery_read_mv(&s_status.v_mv);
 	if (config->target_cv < CHG_TARGET_MIN_CV
 			|| config->target_cv > CHG_TARGET_MAX_CV
 			|| config->i_set_ma < CHG_I_MIN_MA
@@ -88,10 +96,14 @@ charger_state_t charger_start(const charger_config_t *config, uint32_t now)
 			|| config->max_hours < 1u
 			|| config->max_hours > CHG_HOURS_MAX) {
 		finish(CHARGER_REFUSED_CONFIG);
-	} else if (hal_load_set_duty(0) != HAL_STATUS_OK) {
-		finish(CHARGER_FAULT_HARDWARE); /* never charge into the load */
-	} else if (!battery_read_mv(&s_status.v_mv)) {
+	} else if (load != HAL_STATUS_OK && load != HAL_STATUS_UNSUPPORTED) {
+		finish(CHARGER_FAULT_HARDWARE);
+	} else if (voltage == BATTERY_READ_UNSUPPORTED) {
+		finish(CHARGER_UNSUPPORTED);
+	} else if (voltage == BATTERY_READ_FAILED) {
 		finish(CHARGER_FAULT_ADC);
+	} else if (voltage == BATTERY_READ_TOO_HIGH) {
+		finish(CHARGER_FAULT_VOLTAGE);
 	} else if (s_status.v_mv < CHG_CELL_MIN_MV) {
 		finish(CHARGER_REFUSED_BATTERY);
 	} else if (s_status.v_mv >= target_mv) {
@@ -112,6 +124,7 @@ charger_state_t charger_start(const charger_config_t *config, uint32_t now)
 static bool still_safe(void)
 {
 	uint32_t v_mv;
+	battery_read_t voltage;
 
 	if (s_status.elapsed_ms >= s_config.max_hours * MS_PER_HOUR
 			|| (s_status.state == CHARGER_PRECHARGE
@@ -120,7 +133,9 @@ static bool still_safe(void)
 		return false;
 	}
 
-	if (!battery_read_mv(&v_mv)) {
+	voltage = battery_read_mv(&v_mv);
+	if (voltage == BATTERY_READ_FAILED
+			|| voltage == BATTERY_READ_UNSUPPORTED) {
 		if (++s_bad_adc >= BAT_ADC_FAIL_LIMIT) {
 			finish(CHARGER_FAULT_ADC);
 		}
@@ -131,7 +146,8 @@ static bool still_safe(void)
 
 	/* A removed cell shows up as a jump to the source's open voltage: act on
 	 * the first sample. */
-	if (v_mv > s_config.target_cv * 10u + CHG_OVERVOLTAGE_MV) {
+	if (voltage == BATTERY_READ_TOO_HIGH
+			|| v_mv > s_config.target_cv * 10u + CHG_OVERVOLTAGE_MV) {
 		finish(CHARGER_FAULT_VOLTAGE);
 		return false;
 	}

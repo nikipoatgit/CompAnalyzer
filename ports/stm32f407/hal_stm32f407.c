@@ -50,6 +50,10 @@ extern TIM_HandleTypeDef htim1;
 #define I2C_TIMEOUT_MS 20u
 
 #define ADC_TIMEOUT_MS 2u
+#define VREFINT_AVERAGE 8u
+/* Factory reading of the internal reference at VDDA = 3.3 V (datasheet) */
+#define VREFINT_CAL (*(const volatile uint16_t *)0x1FFF7A2Au)
+#define VREFINT_CAL_MV 3300u
 #define FREQ_MAX_EDGES 30000u /* bounds the interrupt load of PERIOD mode */
 
 /* Values of a two-bit field in GPIOx->MODER */
@@ -163,7 +167,7 @@ static void init_watchdog(void)
 {
 	uint32_t start = HAL_GetTick();
 
-	__HAL_DBGMCU_FREEZE_IWDG(); /* do not reset while halted in the debugger */
+	__HAL_DBGMCU_FREEZE_IWDG(); /* see set_duty() */
 	IWDG->KR = 0xCCCCu;         /* start (also starts the LSI) */
 	IWDG->KR = 0x5555u;         /* unlock */
 	IWDG->PR = 4u;              /* LSI / 64, about 500 Hz */
@@ -235,21 +239,12 @@ bool hal_button_is_pressed(hal_button_t button)
 
 /* ---- ADC ----------------------------------------------------------------- */
 
-hal_status_t hal_adc_read(hal_adc_channel_t channel, uint16_t *raw)
+static hal_status_t convert(uint32_t adc_channel, uint16_t *raw)
 {
-	static const uint32_t channels[HAL_ADC_COUNT] = {
-		[HAL_ADC_BATTERY] = ADC_CHANNEL_4,
-		[HAL_ADC_CAP] = ADC_CHANNEL_11,
-		[HAL_ADC_TEMPERATURE] = ADC_CHANNEL_12,
-	};
 	ADC_ChannelConfTypeDef config = { 0 };
 	HAL_StatusTypeDef status;
 
-	if (channel >= HAL_ADC_COUNT) {
-		return HAL_STATUS_UNSUPPORTED;
-	}
-
-	config.Channel = channels[channel];
+	config.Channel = adc_channel;
 	config.Rank = 1;
 	config.SamplingTime = ADC_SAMPLETIME_480CYCLES; /* 23 us, high impedance */
 	if (HAL_ADC_ConfigChannel(&hadc1, &config) != HAL_OK
@@ -268,6 +263,54 @@ hal_status_t hal_adc_read(hal_adc_channel_t channel, uint16_t *raw)
 	return (status == HAL_TIMEOUT) ? HAL_STATUS_TIMEOUT : HAL_STATUS_ERROR;
 }
 
+hal_status_t hal_adc_read(hal_adc_channel_t channel, uint16_t *raw)
+{
+	static const uint32_t channels[HAL_ADC_COUNT] = {
+		[HAL_ADC_BATTERY] = ADC_CHANNEL_4,
+		[HAL_ADC_CAP] = ADC_CHANNEL_11,
+		[HAL_ADC_TEMPERATURE] = ADC_CHANNEL_12,
+	};
+
+	if (channel >= HAL_ADC_COUNT) {
+		return HAL_STATUS_UNSUPPORTED;
+	}
+	return convert(channels[channel], raw);
+}
+
+/* The supply is the ADC reference; on the Discovery board it is about 3.0 V,
+ * not 3.3 V. The internal 1.2 V reference tells what it really is. */
+hal_status_t hal_adc_vref_mv(uint32_t *mv)
+{
+	uint32_t calibration = VREFINT_CAL;
+	uint32_t sum = 0;
+	uint32_t result;
+
+	/* 1.18..1.24 V at 3.3 V; anything else is a clone or not programmed */
+	if (calibration < 1400u || calibration > 1600u) {
+		return HAL_STATUS_UNSUPPORTED;
+	}
+	for (uint32_t i = 0; i <= VREFINT_AVERAGE; i++) {
+		uint16_t raw;
+		hal_status_t status = convert(ADC_CHANNEL_VREFINT, &raw);
+
+		if (status != HAL_STATUS_OK) {
+			return status;
+		}
+		if (i > 0u) { /* the first one covers the start-up of the reference */
+			sum += raw;
+		}
+	}
+	if (sum == 0u) {
+		return HAL_STATUS_ERROR;
+	}
+	result = (VREFINT_CAL_MV * VREFINT_AVERAGE * calibration + sum / 2u) / sum;
+	if (result < 1800u || result > 3600u) {
+		return HAL_STATUS_ERROR;
+	}
+	*mv = result;
+	return HAL_STATUS_OK;
+}
+
 /* ---- electronic load and charger ----------------------------------------- */
 
 static hal_status_t set_duty(uint32_t channel, uint16_t duty)
@@ -275,7 +318,17 @@ static hal_status_t set_duty(uint32_t channel, uint16_t duty)
 	if (duty > HAL_LOAD_DUTY_MAX) {
 		duty = HAL_LOAD_DUTY_MAX;
 	}
+	/* Halting in the debugger stops the watchdog, but not the PWM. So allow
+	 * that only while nothing is switched on; otherwise a breakpoint during a
+	 * test ends in a reset, which turns load and charger off. */
+	if (duty > 0u) {
+		__HAL_DBGMCU_UNFREEZE_IWDG();
+	}
 	__HAL_TIM_SET_COMPARE(&htim1, channel, duty);
+	if (__HAL_TIM_GET_COMPARE(&htim1, LOAD_CHANNEL) == 0u
+			&& __HAL_TIM_GET_COMPARE(&htim1, CHARGER_CHANNEL) == 0u) {
+		__HAL_DBGMCU_FREEZE_IWDG();
+	}
 
 	/* The timer must be running and driving its output. */
 	if (s_emergency || (htim1.Instance->CR1 & TIM_CR1_CEN) == 0u
@@ -403,8 +456,8 @@ hal_status_t hal_freq_start(hal_freq_mode_t mode)
 		s_freq_start_us = TIM5->CNT;
 		__enable_irq();
 	} else {
-		/* Input capture on rising edges, with the 3 us digital filter. */
-		TIM2->CCMR1 = TIM_CCMR1_CC1S_0 | TIM_CCMR1_IC1F;
+		/* Input capture on rising edges, ignoring spikes below 95 ns. */
+		TIM2->CCMR1 = TIM_CCMR1_CC1S_0 | TIM_CCMR1_IC1F_0 | TIM_CCMR1_IC1F_1;
 		TIM2->CCER = TIM_CCER_CC1E;
 		TIM2->EGR = TIM_EGR_UG;
 		TIM2->SR = 0;

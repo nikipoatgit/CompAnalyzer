@@ -5,6 +5,7 @@
  *      Author: nikhi
  */
 #include "bat.h"
+#include <stddef.h>
 #include "app_config.h"
 #include "battery.h"
 #include "discharge.h"
@@ -13,7 +14,7 @@
 
 static discharge_config_t s_config;
 static uint32_t s_vbat_mv;
-static bool s_vbat_valid;
+static battery_read_t s_vbat_read;
 static uint32_t s_vbat_tick;
 
 void bat_init(void)
@@ -31,7 +32,7 @@ void bat_init(void)
 void bat_vbat_enter(uint32_t now)
 {
 	s_vbat_tick = now;
-	s_vbat_valid = battery_read_mv(&s_vbat_mv);
+	s_vbat_read = battery_read_mv(&s_vbat_mv);
 }
 
 void bat_vbat_tick(uint32_t now)
@@ -44,17 +45,21 @@ void bat_vbat_tick(uint32_t now)
 void bat_draw_vbat(void)
 {
 	lcd_write_string("VBAT:");
-	if (s_vbat_valid) {
+	if (s_vbat_read == BATTERY_READ_TOO_HIGH) {
+		lcd_write_string("TOO HIGH");
+	} else if (s_vbat_read == BATTERY_READ_OK) {
 		ui_write_number((s_vbat_mv + 5u) / 10u, 2, 2);
 		lcd_write_char('V');
+	} else if (s_vbat_read == BATTERY_READ_UNSUPPORTED) {
+		lcd_write_string("NONE");
 	} else {
 		lcd_write_string("ERROR");
 	}
 }
 
-/* mAh:01234  12:34 / V:03.71 CV:03.00 */
+/* mAh:01234  12:34 / V:03.71 CV:03.00, or the result instead of CV */
 void bat_draw_progress(uint32_t mah, uint32_t elapsed_ms, uint32_t v_cv,
-		uint32_t limit_cv)
+		uint32_t limit_cv, const char *result)
 {
 	uint32_t minutes = elapsed_ms / 60000u;
 
@@ -68,8 +73,12 @@ void bat_draw_progress(uint32_t mah, uint32_t elapsed_ms, uint32_t v_cv,
 	lcd_write_string("V:");
 	ui_write_number(v_cv, 2, 2);
 	lcd_set_cursor(1, 8);
-	lcd_write_string("CV:");
-	ui_write_number(limit_cv, 2, 2);
+	if (result != NULL) {
+		lcd_write_string(result);
+	} else {
+		lcd_write_string("CV:");
+		ui_write_number(limit_cv, 2, 2);
+	}
 }
 
 /* ---- menu ---------------------------------------------------------------- */
@@ -109,6 +118,7 @@ const screen_t bat_menu_screen = {
 enum {
 	SET_CUTOFF = 0, SET_MODE, /* page 0 */
 	SET_LEVEL, SET_K, SET_C,  /* page 1 */
+	SET_START,                /* page 2 */
 	SET_COUNT
 };
 #define SET_FIRST_OF_PAGE_1 SET_LEVEL
@@ -159,7 +169,7 @@ static void setup_event(const btn_event_t *event, uint32_t now)
 		(void)discharge_start(&s_config, now);
 		ui_goto(SCR_BAT_RUN, now);
 	} else if (ui_is_ok(event)) {
-		s_editing = !s_editing;
+		s_editing = !s_editing && s_set_cursor != SET_START;
 	} else if (ui_is_back(event)) {
 		if (s_editing) {
 			s_editing = false;
@@ -178,7 +188,11 @@ static void setup_event(const btn_event_t *event, uint32_t now)
 
 static void setup_draw(void)
 {
-	if (s_set_cursor < SET_FIRST_OF_PAGE_1) {
+	if (s_set_cursor == SET_START) {
+		bat_draw_vbat();
+		lcd_set_cursor(1, 0);
+		lcd_write_string("HOLD OK TO START");
+	} else if (s_set_cursor < SET_FIRST_OF_PAGE_1) {
 		bat_draw_vbat();
 		lcd_set_cursor(1, 0);
 		lcd_write_string("CV:");
@@ -219,11 +233,13 @@ const screen_t bat_setup_screen = {
 
 static uint8_t s_page;
 static uint32_t s_page_tick;
+static uint32_t s_end_tick;
 
 static void run_enter(uint32_t now)
 {
 	s_page = 0;
 	s_page_tick = now;
+	s_end_tick = now - BAT_RESULT_HOLD_MS;
 }
 
 static void run_leave(uint32_t now)
@@ -231,77 +247,90 @@ static void run_leave(uint32_t now)
 	discharge_stop(now);
 }
 
-static bool run_has_result(void)
-{
-	discharge_state_t state = discharge_status()->state;
-
-	return state == DISCHARGE_DONE || state == DISCHARGE_STOPPED;
-}
-
 static void run_event(const btn_event_t *event, uint32_t now)
 {
-	if (ui_direction(event) != 0) {
+	if (ui_is_page_flip(event)) {
 		s_page ^= 1u;
 		s_page_tick = now;
 	} else if (discharge_status()->state == DISCHARGE_RUNNING) {
 		if (ui_is_back(event)) {
 			discharge_stop(now); /* first BACK stops, the next one leaves */
 		}
-	} else if (ui_is_back(event) || ui_is_ok(event)) {
+	} else if (ui_is_ok(event) || (ui_is_back(event)
+			&& now - s_end_tick >= BAT_RESULT_HOLD_MS)) {
 		ui_goto(SCR_BAT_SETUP, now);
 	}
 }
 
 static void run_tick(uint32_t now)
 {
+	bool was_active = discharge_status()->state == DISCHARGE_RUNNING;
+
 	discharge_tick(now);
+	if (was_active && !(discharge_status()->state == DISCHARGE_RUNNING)) {
+		/* Ended by itself: a BACK meant as "stop" must not lose the result. */
+		s_end_tick = now;
+	}
 	if (now - s_page_tick >= BAT_PAGE_TOGGLE_MS) {
 		s_page_tick = now;
 		s_page ^= 1u;
-		lcd_resync(); /* a test lasts hours next to a switching load */
 	}
 }
 
-static const char *state_text(discharge_state_t state)
+/* At most 8 characters: it takes the place of the cutoff voltage. */
+static const char *result_text(discharge_state_t state)
 {
 	switch (state) {
-	case DISCHARGE_RUNNING:        return "RUN";
-	case DISCHARGE_DONE:           return "END";
-	case DISCHARGE_STOPPED:        return "OFF";
-	case DISCHARGE_REFUSED_LOW:    return "BATTERY LOW";
-	case DISCHARGE_REFUSED_CONFIG: return "CHECK I, K, C";
-	case DISCHARGE_FAULT_ADC:      return "ADC ERROR";
-	case DISCHARGE_FAULT_LOAD:     return "LOAD ERROR";
-	case DISCHARGE_FAULT_HOT:      return "BATTERY HOT";
+	case DISCHARGE_DONE:       return "END";
+	case DISCHARGE_STOPPED:    return "STOPPED";
+	case DISCHARGE_FAULT_ADC:  return "ADC ERR";
+	case DISCHARGE_FAULT_LOAD: return "LOAD ERR";
+	case DISCHARGE_FAULT_HOT:  return "TOO HOT";
+	case DISCHARGE_FAULT_HIGH: return "V HIGH";
 	case DISCHARGE_IDLE:
-	default:                       return "IDLE";
+	case DISCHARGE_RUNNING:
+	case DISCHARGE_UNSUPPORTED:
+	case DISCHARGE_REFUSED_LOW:
+	case DISCHARGE_REFUSED_HIGH:
+	case DISCHARGE_REFUSED_CONFIG:
+	default:                   return NULL;
 	}
 }
 
-/* I:00500mA    RUN / mWh:000123 */
-static void run_draw_page1(const discharge_status_t *status)
+static const char *refusal_text(discharge_state_t state)
 {
-	lcd_write_string("I:");
-	ui_write_number(status->i_ma, 5, 0);
-	lcd_write_string("mA");
-	lcd_set_cursor(0, 13);
-	lcd_write_string(state_text(status->state));
-	lcd_set_cursor(1, 0);
-	lcd_write_string("mWh:");
-	ui_write_number(status->mwh, 6, 0);
+	switch (state) {
+	case DISCHARGE_UNSUPPORTED:    return "NOT AVAILABLE";
+	case DISCHARGE_REFUSED_LOW:    return "BATTERY LOW";
+	case DISCHARGE_REFUSED_HIGH:   return "VOLTAGE TOO HIGH";
+	case DISCHARGE_REFUSED_CONFIG: return "CHECK I, K, C";
+	case DISCHARGE_FAULT_ADC:      return "ADC ERROR";
+	default:                       return "LOAD ERROR";
+	}
 }
 
 static void run_draw(void)
 {
 	const discharge_status_t *status = discharge_status();
+	const char *result = result_text(status->state);
 
-	if (status->state != DISCHARGE_RUNNING && !run_has_result()) {
-		ui_draw_rows("TEST STOPPED", state_text(status->state));
+	if (status->state != DISCHARGE_RUNNING && status->elapsed_ms == 0) {
+		ui_draw_rows("NOT STARTED", refusal_text(status->state));
 	} else if (s_page == 0) {
 		bat_draw_progress(status->mah, status->elapsed_ms, status->v_cv,
-				s_config.cutoff_cv);
+				s_config.cutoff_cv, result);
 	} else {
-		run_draw_page1(status);
+		/* I:00500mA    RUN / mWh:000123 */
+		if (result != NULL) {
+			lcd_write_string(result);
+		} else {
+			lcd_write_string("I:");
+			ui_write_number(status->i_ma, 5, 0);
+			lcd_write_string("mA    RUN");
+		}
+		lcd_set_cursor(1, 0);
+		lcd_write_string("mWh:");
+		ui_write_number(status->mwh, 6, 0);
 	}
 }
 

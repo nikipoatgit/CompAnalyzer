@@ -3,7 +3,7 @@
  *
  * There is no current sensor: the current is open loop, set through the
  * calibration duty = k * I[mA] / 10000 + c. Capacity is the integral of the
- * current that was requested, so it is only as good as k and c.
+ * nominal current of the PWM duty, so it is only as good as k and c.
  */
 #ifndef INC_DISCHARGE_H_
 #define INC_DISCHARGE_H_
@@ -30,10 +30,13 @@ typedef enum {
 	DISCHARGE_DONE,           /* cutoff voltage reached */
 	DISCHARGE_STOPPED,        /* stopped by the user */
 	DISCHARGE_REFUSED_LOW,    /* not started: already below cutoff */
+	DISCHARGE_REFUSED_HIGH,   /* not started: voltage above range */
+	DISCHARGE_UNSUPPORTED,    /* not started: the board cannot do it */
 	DISCHARGE_REFUSED_CONFIG, /* not started: setpoint or k/c unusable */
 	DISCHARGE_FAULT_ADC,
 	DISCHARGE_FAULT_LOAD,
-	DISCHARGE_FAULT_HOT
+	DISCHARGE_FAULT_HOT,
+	DISCHARGE_FAULT_HIGH      /* voltage above the measuring range */
 } discharge_state_t;
 
 typedef struct {

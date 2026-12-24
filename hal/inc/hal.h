@@ -71,6 +71,10 @@ typedef enum {
 /* One blocking conversion (well below 1 ms). *raw is untouched on failure. */
 hal_status_t hal_adc_read(hal_adc_channel_t channel, uint16_t *raw);
 
+/* Measured voltage that corresponds to HAL_ADC_FULL_SCALE. UNSUPPORTED if the
+ * MCU cannot measure it: BAT_ADC_VREF_MV is used instead. */
+hal_status_t hal_adc_vref_mv(uint32_t *mv);
+
 /* ---- electronic load reference (PWM -> RC filter -> current sink) -------- */
 
 #define HAL_LOAD_DUTY_MAX 4095u
@@ -108,6 +112,8 @@ typedef struct {
 } hal_freq_sample_t;
 
 hal_status_t hal_freq_start(hal_freq_mode_t mode);
+/* An input too fast for PERIOD mode may be reported as overrun, as no periods or
+ * as a wrong value: the caller always looks with COUNT mode first. */
 /* Ends the measurement started by hal_freq_start() and returns its result. */
 hal_status_t hal_freq_stop(hal_freq_sample_t *sample);
 

@@ -39,7 +39,7 @@ static void draw_value(uint64_t millihertz)
 	char text[UTIL_FORMAT_SIZE];
 	float hz = (float)millihertz / 1000.0f;
 
-	util_format_si(text, ind_nanohenry(hz, IND_REF_CAP_PF), "num");
+	util_format_si(text, ind_nanohenry(hz, IND_REF_CAP_PF), "num ");
 	ui_draw_rows("L: ", "F: ");
 	lcd_set_cursor(0, 3);
 	lcd_write_string(text);
